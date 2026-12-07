@@ -13,6 +13,7 @@ import { inputClass } from '../../admin/classes'
 import { MANUAL_ORDER_CATALOG_DEFAULTS, mergeManualOrderCatalog, miniPhotoLimits } from './catalog'
 import MagazineSizePreview from './MagazineSizePreview'
 import { polaroidPricing } from '../polaroids/packs'
+import { magazinePhotoGuide } from '../../shared/utils/magazinePhotoGuide'
 
 import { availableSizes, giftCardPrice, sizeById } from '../gift-card/sizes'
 const MEDIA_API = import.meta.env.VITE_MEDIA_API_URL?.replace(/\/$/, '')
@@ -341,7 +342,7 @@ export default function ManualOrderPage() {
     ...(selected.polaroids ? [{ key: 'polaroids', type: 'polaroids', qty: Number(polaroid.quantity) || 0, price: polaroidUnitPrice, lineTotal: pricedPolaroids.total, photos: polaroid.photos, reference: polaroid.reference }] : []),
     ...(selected.frames ? frames.flatMap((group) => (group.configurations ?? []).map((configuration) => { const basePrice = frameOptions.find((option) => option.id === group.optionId)?.price || 0; const designPrice = frameDesigns.find((design) => design.id === configuration.designId)?.price; const quantity = Number(configuration.quantity) || 1; const price = designPrice > 0 ? designPrice : basePrice; return { ...configuration, type: 'frame', optionId: group.optionId, qty: 1, quantity, price, lineTotal: price * quantity } })) : []),
     ...(selected.miniMagazines ? miniBooks.map((item) => { const product = miniProducts.find((row) => row.id === item.productId) ?? miniProducts[0]; return { ...item, type: 'mini-magazine', price: Number(product?.price) || 0, product } }) : []),
-    ...(selected.magazines ? magazines.map((item) => ({ ...item, type: 'magazine', price: magazineOptions.find((option) => option.id === item.sizeId)?.price || 0 })) : []),
+    ...(selected.magazines ? magazines.map((item) => ({ ...item, type: 'magazine', price: (magazineOptions.find((option) => option.id === item.sizeId)?.price || 0) + (item.wrapping ? 30 : 0) })) : []),
     ...(selected.songBooks ? songBooks.map((item) => { const book = songProducts.find((row) => row.id === item.productId) ?? songProducts[0]; return { ...item, type: 'song-book', price: Number(book?.price12) || 0, product: book } }) : []),
     ...(selected.giftCards ? giftCards.map((item) => { const gift = giftProducts.find((row) => row.id === item.productId) ?? giftProducts[0]; return { ...item, type: 'gift-card', qty: 1, quantity: 1, price: giftCardPrice(gift, item.sizeId), product: gift } }) : []),
     ...(selected.wishCards ? wishCards.map((item) => { const gift = wishProducts.find((row) => row.id === item.productId) ?? wishProducts[0]; return { ...item, type: 'wish-card', qty: 1, quantity: 1, price: giftCardPrice(gift, item.sizeId), product: gift } }) : []),
@@ -649,7 +650,7 @@ export default function ManualOrderPage() {
           submissionKey: requestKey.current,
           items: preparedItems.map((item) => ({
             type: item.type, key: item.key, groupKey: item.groupKey || '', productId: item.productId || '', quantity: Number(item.quantity ?? item.qty ?? 1), optionId: item.optionId || '', designId: item.designId || '', sizeId: item.sizeId || '',
-            category: item.category || '', custom: item.custom || {}, notes: item.notes || '', songName: item.songName || '', lyrics: item.lyrics || '', pages: item.pages === 16 ? 16 : 12,
+            category: item.category || '', custom: item.custom || {}, notes: item.notes || '', wrapping: item.type === 'magazine' && item.wrapping === true, songName: item.songName || '', lyrics: item.lyrics || '', pages: item.pages === 16 ? 16 : 12,
             photos: item.files, referenceFile: item.referenceFile, frontId: item.frontId || '', backId: item.backId || '',
             ...(item.type === 'gift-card' ? { from: item.from || '', letter: item.letter || '' } : {}),
           })),
@@ -670,6 +671,7 @@ export default function ManualOrderPage() {
   if (loading) return <Container className="py-24 text-center text-ink/60">Loading your order options…</Container>
   if (loadError) return <Container className="py-24 text-center"><p>We could not load product options.</p><button type="button" onClick={() => [productsData.reload(), addonsData.reload(), polaroidCatalogData.reload(), miniCatalogData.reload(), songCatalogData.reload(), giftCatalogData.reload(), sizesData.reload(), settingsData.reload(), manualCatalogData.reload(), designsData.reload()]} className="mt-3 text-brand underline">Try again</button></Container>
 
+  const advanceAmount = Math.ceil((Number(success?.total) || 0) * 0.3)
   if (success) return <Container className="py-12 sm:py-20">
     <div className="mx-auto max-w-2xl rounded-3xl border border-sand bg-white p-6 text-center shadow-lg sm:p-10">
       <span className="mx-auto grid size-16 place-items-center rounded-full bg-green-50 text-green-700"><CheckCircle2 size={34} /></span>
@@ -680,7 +682,11 @@ export default function ManualOrderPage() {
         <div className="mt-3 flex items-center justify-between gap-4"><span className="text-sm text-ink/60">Total</span><strong className="text-xl text-brand">{formatPrice(success.total)}</strong></div>
         <p className="mt-2 text-xs leading-5 text-ink/55">Delivery: {success.delivery} · {success.deliveryInfo?.date}</p>
       </div>
-      <p className="mt-5 text-xs leading-5 text-ink/55">Please keep your order number. Our team will follow up using the contact details you provided.</p>
+      <div className="mt-5 rounded-2xl border border-brand/20 bg-[#FFFAF8] p-5 text-left">
+        <p className="text-sm font-semibold text-brand">After reviewing your design draft</p>
+        <p className="mt-1 text-sm leading-6 text-ink/70">After we share your design draft, please pay <strong>{formatPrice(advanceAmount)}</strong> (30% of your total) to proceed with your order. Our team will send the payment details using the contact information you provided.</p>
+      </div>
+      <p className="mt-5 text-xs leading-5 text-ink/55">Please keep your order number for reference.</p>
       <Link to="/" className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl border border-sand px-5 text-sm font-medium text-brand transition hover:bg-cream">Visit homepage</Link>
     </div>
   </Container>
@@ -845,12 +851,13 @@ export default function ManualOrderPage() {
                 <label className="block sm:col-span-2"><span className="mb-1.5 block text-sm font-medium">Size and page count</span><select value={item.sizeId} onChange={(event) => updateList(setMagazines, item.key, 'sizeId', event.target.value)} className={inputClass}><option value="">Choose size and pages</option>{a4Sizes.length > 0 && <optgroup label="A4 · 21 Ã— 29.7 cm">{a4Sizes.map((option) => <option key={option.id} value={option.id}>{option.pages} pages · {formatPrice(option.price)}</option>)}</optgroup>}{a5Sizes.length > 0 && <optgroup label="A5 · 14.8 Ã— 21 cm">{a5Sizes.map((option) => <option key={option.id} value={option.id}>{option.pages} pages · {formatPrice(option.price)}</option>)}</optgroup>}</select>{errors[`mag-${item.key}-size`] && <span className="mt-1 block text-xs text-red-700">{errors[`mag-${item.key}-size`]}</span>}</label>
                 <div className="rounded-xl bg-cream px-4 py-3"><span className="text-xs text-ink/55">Magazine price</span><p className="mt-1 font-semibold text-brand">{formatPrice(size?.price || 0)}</p></div>
               </div>
+              <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-sand px-4 py-3"><input type="checkbox" checked={Boolean(item.wrapping)} onChange={(event) => updateList(setMagazines, item.key, 'wrapping', event.target.checked)} className="mt-0.5 size-4 accent-[#563234]" /><span><span className="block text-sm font-medium">Gift wrapping for this magazine</span><span className="mt-0.5 block text-xs text-ink/55">Add magazine wrapping for ৳30</span></span></label>
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 <label className="block"><span className="mb-1.5 block text-sm font-medium">Category</span><select value={item.category} onChange={(event) => setMagazines((list) => list.map((row) => row.key === item.key ? { ...row, category: event.target.value, custom: {} } : row))} className={inputClass}>{CATEGORIES.map((category) => <option key={category}>{category}</option>)}</select></label>
                 {categoryFields.map(([id, label, required, type]) => <div key={`${item.key}-${id}`}>{field(label, item.custom[id], (value) => setMagazines((list) => list.map((row) => row.key === item.key ? { ...row, custom: { ...row.custom, [id]: value } } : row)), { type: type || 'text', required, placeholder: id === 'year' ? 'e.g. 1st anniversary' : '', error: errors[`mag-${item.key}-${id}`] })}</div>)}
               </div>
               <label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Additional notes (optional)</span><textarea rows="2" value={item.notes} onChange={(event) => updateList(setMagazines, item.key, 'notes', event.target.value)} className={inputClass} placeholder="Messages, captions, colour ideas…" /></label>
-              <div className="mt-5"><UploadPicker title="Photos for this magazine" files={item.photos} onChange={(photos) => setMagazines((list) => list.map((row) => row.key === item.key ? { ...row, photos, frontId: photos.some((photo) => photo.id === row.frontId) ? row.frontId : '', backId: photos.some((photo) => photo.id === row.backId) ? row.backId : '' } : row))} help="Choose front and back directly under each photo." error={photoErrors.photos || photoErrors.front || photoErrors.back} frontId={item.frontId} backId={item.backId} onCoverChange={(key, value) => updateList(setMagazines, item.key, key, value)} /></div>
+              <div className="mt-5"><UploadPicker title="Photos for this magazine" files={item.photos} onChange={(photos) => setMagazines((list) => list.map((row) => row.key === item.key ? { ...row, photos, frontId: photos.some((photo) => photo.id === row.frontId) ? row.frontId : '', backId: photos.some((photo) => photo.id === row.backId) ? row.backId : '' } : row))} help={[magazinePhotoGuide(size?.pages), 'Choose front and back directly under each photo.'].filter(Boolean).join(' · ')} error={photoErrors.photos || photoErrors.front || photoErrors.back} frontId={item.frontId} backId={item.backId} onCoverChange={(key, value) => updateList(setMagazines, item.key, key, value)} /></div>
             </div>
           })}</div>
           <button type="button" disabled={!canAddItems('magazines', magazines.length)} onClick={() => addItem(setMagazines, 'magazine', { sizeId: a4Sizes.find((size) => size.pages === 8)?.id || a4Sizes[0]?.id || '' })} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand/25 px-4 text-sm font-semibold text-brand hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} /> {canAddItems('magazines', magazines.length) ? 'Add another Magazine' : 'Magazine item limit reached'}</button>
@@ -949,7 +956,7 @@ export default function ManualOrderPage() {
             if (item.type === 'photo-strip') { title = photoStripProduct?.name || 'Photo Strip'; option = `${quantity} strips · ${item.designId === 'custom' ? 'Own design' : item.design?.name || 'Design selected'}${pricedPhotoStrip.applied ? ` · offer ${pricedPhotoStrip.applied.pieces}+` : ''}` }
             if (item.type === 'frame') { const design = frameDesigns.find((row) => row.id === item.designId); title = `Frame #${index + 1}`; option = [item.optionId, item.designId === 'custom' ? 'Own design' : design?.name].filter(Boolean).join(' · '); unitPrice = design?.price > 0 ? design.price : frameOptions.find((row) => row.id === item.optionId)?.price || 0 }
             if (item.type === 'mini-magazine') { title = item.product?.title || 'Mini Pocket Magazine'; option = '8 pages'; unitPrice = Number(item.product?.price) || 0 }
-            if (item.type === 'magazine') { title = `${manualCatalog.magazines.title} #${index + 1}`; const size = magazineOptions.find((row) => row.id === item.sizeId); option = size ? `${size.format} · ${size.pages} pages · ${item.category}` : item.category; unitPrice = size?.price || 0 }
+            if (item.type === 'magazine') { title = `${manualCatalog.magazines.title} #${index + 1}`; const size = magazineOptions.find((row) => row.id === item.sizeId); option = `${size ? `${size.format} · ${size.pages} pages · ` : ''}${item.category}${item.wrapping ? ' · Wrapping' : ''}`; unitPrice = (size?.price || 0) + (item.wrapping ? 30 : 0) }
             if (item.type === 'gift-card') { title = `${item.product?.title || 'Gift Card'} #${index + 1}`; option = `${sizeById(item.sizeId)?.label || ''} · letter + notes`; unitPrice = Number(item.price) || 0 }
             if (item.type === 'wish-card') { title = `${item.product?.title || 'Wish Card'} #${index + 1}`; option = `${sizeById(item.sizeId)?.label || ''} · picture + notes`; unitPrice = Number(item.price) || 0 }
             if (item.type === 'song-book') { title = `${item.product?.title || 'Song Book'} #${index + 1}`; option = `12 pages · ${item.songName}`; unitPrice = Number(item.product?.price12) || 0 }

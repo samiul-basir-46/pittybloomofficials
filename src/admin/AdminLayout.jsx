@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useMatch } from 'react-router-dom'
-import { BookOpen, Check, CircleCheck, Gift, CircleX, ClipboardList, ExternalLink, Image as ImageIcon, LayoutDashboard, LogOut, Menu, PackagePlus, Settings, SlidersHorizontal, Upload, X } from 'lucide-react'
+import { Banknote, BookOpen, Check, CircleCheck, Gift, CircleX, ClipboardList, ExternalLink, Image as ImageIcon, LayoutDashboard, LogOut, Menu, PackagePlus, Settings, SlidersHorizontal, Upload, X } from 'lucide-react'
 import { SECTIONS } from './sections'
 import { dismissBookUpload, getBookUploads, subscribeBookUploads } from '../shared/services/bookUploadQueue'
 import { useAdminAuth } from './AdminAuthContext'
@@ -11,6 +11,7 @@ const NAV_GROUPS = [
     { to: '/admin/orders', label: 'Orders', icon: ClipboardList },
     { to: '/admin/manual-order', label: 'Manual order', icon: PackagePlus },
     { to: '/admin/completed-orders', label: 'Completed orders', icon: CircleCheck },
+    { to: '/admin/revenue', label: 'Revenue', icon: Banknote },
     { to: '/admin/cancelled-orders', label: 'Cancelled orders', icon: CircleX },
   ] },
   { title: 'Catalog', links: [

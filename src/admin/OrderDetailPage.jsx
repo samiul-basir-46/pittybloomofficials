@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDownToLine, ArrowLeft, Check, Copy, ExternalLink, Instagram, Mail, MapPin, MessageCircle, Package, Pencil, Send, Trash2, UserRound } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, Check, Copy, Download, ExternalLink, Instagram, Mail, MapPin, MessageCircle, Package, Pencil, Send, Trash2, UserRound } from 'lucide-react'
 import SmartImage from '../shared/ui/SmartImage'
 import useAsync from '../shared/hooks/useAsync'
 import { addonsApi, getMagazines, getOrderSettings, ordersApi } from '../shared/services/contentService'
@@ -16,6 +16,7 @@ import { longDate } from '../pages/order/lib/pricing'
 import { createSteadfastConsignment } from './steadfastApi'
 import { dispatchOrder } from './dispatchFlow'
 import { downloadPhotoZip } from './photoZip'
+import { SITE } from '../shared/config/site'
 
 const Card = ({ title, aside, children, className = '' }) => (
   <section className={`rounded-2xl border border-sand bg-white p-5 shadow-sm sm:p-6 ${className}`}>
@@ -43,7 +44,51 @@ const isSteadfastUrl = (value) => {
     return url.protocol === 'https:' && ['steadfast.com.bd', 'www.steadfast.com.bd'].includes(url.hostname)
   } catch { return false }
 }
-
+const invoiceEscape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
+const invoiceDate = (value) => {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })
+}
+async function downloadInvoice(order, format) {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')])
+  const customer = order.customer ?? {}
+  const items = order.items ?? []
+  const subtotal = items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0)
+  const deliveryCharge = Number(order.deliveryCharge ?? order.deliveryInfo?.standardCharge) || 0
+  const rushCharge = Number(order.rushCharge) || 0
+  const advancePaid = Number(order.advancePaid) || 0
+  const due = Math.max(0, (Number(order.total) || 0) - advancePaid)
+  const itemRows = items.map((item) => `<tr><td><strong>${invoiceEscape(item.name || 'Product')}</strong>${item.optionLabel ? `<small>${invoiceEscape(item.optionLabel)}</small>` : ''}</td><td class="num">${Number(item.qty) || 1}</td><td class="num">${invoiceEscape(formatPrice(item.price))}</td><td class="num">${invoiceEscape(formatPrice((Number(item.price) || 0) * (Number(item.qty) || 1)))}</td></tr>`).join('')
+  const deliveryInfo = order.deliveryInfo ?? {}
+  const address = [deliveryInfo.recipient || customer.name, deliveryInfo.address || customer.address, deliveryInfo.city || customer.city, deliveryInfo.locationLabel].filter(Boolean).join(', ')
+  const host = document.createElement('div')
+  host.style.cssText = 'position:fixed;left:-10000px;top:0;width:850px;background:#fff;z-index:-1'
+  host.innerHTML = `<style>*{box-sizing:border-box}.sheet{width:850px;background:#fff;color:#292521;padding:52px 58px;font:14px/1.5 Arial,sans-serif}.top{display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid #532f30;padding-bottom:24px}.brand{font:bold 30px Georgia,serif;color:#532f30}.muted{color:#77716a}.invoice-title{text-align:right}.invoice-title h1{font:32px Georgia,serif;margin:0 0 6px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin:28px 0}.meta h2{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#817970;margin:0 0 8px}.meta p{margin:2px 0}table{width:100%;border-collapse:collapse;margin-top:26px}th{text-align:left;background:#f7f5f0;color:#6b665c;font-size:11px;text-transform:uppercase}th,td{padding:12px 10px;border-bottom:1px solid #ece8df}td small{display:block;color:#77716a;margin-top:3px}.num{text-align:right;white-space:nowrap}.totals{width:360px;margin:20px 0 0 auto}.line{display:flex;justify-content:space-between;gap:20px;padding:7px 0}.grand{border-top:2px solid #532f30;margin-top:6px;padding-top:12px;font-weight:700;font-size:18px}.due{border-radius:8px;background:#f5f0e8;padding:12px;margin-top:8px;display:flex;justify-content:space-between;font-weight:700}.foot{margin-top:50px;padding-top:18px;border-top:1px solid #ece8df;text-align:center;color:#77716a;font-size:12px}.foot strong{display:block;color:#532f30;font:20px Georgia,serif;margin-bottom:4px}</style><main class="sheet"><header class="top"><div><div class="brand">${invoiceEscape(SITE.name)}</div><div class="muted">${invoiceEscape(SITE.blurb)}</div><div class="muted">${invoiceEscape(SITE.email)} · ${invoiceEscape(SITE.whatsapp)}</div></div><div class="invoice-title"><h1>INVOICE</h1><strong>${invoiceEscape(order.id)}</strong><div class="muted">Issued ${invoiceEscape(invoiceDate(order.createdAt))}</div></div></header><section class="meta"><div><h2>Bill to</h2><p><strong>${invoiceEscape(customer.name || 'Customer')}</strong></p>${customer.phone ? `<p>${invoiceEscape(customer.phone)}</p>` : ''}${customer.email ? `<p>${invoiceEscape(customer.email)}</p>` : ''}${customer.instagram ? `<p>${invoiceEscape(customer.instagram)}</p>` : ''}${address ? `<p>${invoiceEscape(address)}</p>` : ''}</div><div><h2>Order details</h2><p>Order date: ${invoiceEscape(invoiceDate(order.createdAt))}</p><p>Status: ${invoiceEscape(order.status || 'New')}</p>${order.deliveryInfo?.date ? `<p>Delivery date: ${invoiceEscape(invoiceDate(order.deliveryInfo.date))}</p>` : ''}</div></section><table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Amount</th></tr></thead><tbody>${itemRows || '<tr><td colspan="4">No items listed</td></tr>'}</tbody></table><section class="totals"><div class="line"><span>Items subtotal</span><strong>${invoiceEscape(formatPrice(subtotal))}</strong></div><div class="line"><span>Delivery charge</span><strong>${invoiceEscape(formatPrice(deliveryCharge))}</strong></div>${rushCharge ? `<div class="line"><span>Rush delivery</span><strong>${invoiceEscape(formatPrice(rushCharge))}</strong></div>` : ''}<div class="line grand"><span>Total</span><span>${invoiceEscape(formatPrice(order.total))}</span></div>${advancePaid ? `<div class="line"><span>Advance paid</span><strong>${invoiceEscape(formatPrice(advancePaid))}</strong></div>` : ''}<div class="due"><span>${advancePaid ? 'Due on delivery' : 'Amount due'}</span><span>${invoiceEscape(formatPrice(due))}</span></div></section><footer class="foot"><strong>Thank you for choosing PittyBloom</strong>Questions about this invoice? Contact us at ${invoiceEscape(SITE.email)} or WhatsApp ${invoiceEscape(SITE.whatsapp)}.</footer></main>`
+  document.body.append(host)
+  try {
+    const canvas = await html2canvas(host.querySelector('.sheet'), { scale: 2, backgroundColor: '#ffffff', useCORS: true })
+    const filename = `invoice-${safeFilenamePart(order.id) || 'order'}`
+    if (format === 'jpg') {
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94))
+      if (!blob) throw new Error('Could not create the JPG file.')
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a'); link.href = url; link.download = `${filename}.jpg`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } else {
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+      const pageWidth = 210, pageHeight = 297
+      const sliceHeight = Math.floor(canvas.width * pageHeight / pageWidth)
+      for (let top = 0, page = 0; top < canvas.height; top += sliceHeight, page += 1) {
+        const section = document.createElement('canvas')
+        section.width = canvas.width
+        section.height = Math.min(sliceHeight, canvas.height - top)
+        section.getContext('2d').drawImage(canvas, 0, top, canvas.width, section.height, 0, 0, section.width, section.height)
+        if (page > 0) pdf.addPage()
+        pdf.addImage(section.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pageWidth, section.height * pageWidth / canvas.width)
+      }
+      pdf.save(`${filename}.pdf`)
+    }
+  } finally { host.remove() }
+}
 export function PhotoGallery({ photos }) {
   const { user } = useAdminAuth()
   const pageSize = 12
@@ -157,12 +202,20 @@ export default function OrderDetailPage() {
   const settingsData = useAsync(getOrderSettings)
   const now = useMemo(() => new Date(), [])
   const [notice, setNotice] = useState({ type: '', text: '' })
+  const [invoiceExport, setInvoiceExport] = useState('')
   const [noteText, setNoteText] = useState('')
   const [editing, setEditing] = useState(false)
   const [editForm, setEditForm] = useState(null)
   const [zipLoading, setZipLoading] = useState('')
   const [dispatchForm, setDispatchForm] = useState(null)
   const [dispatching, setDispatching] = useState(false)
+  const exportInvoice = async (format) => {
+    setInvoiceExport(format)
+    setNotice({ type: '', text: '' })
+    try { await downloadInvoice(order, format); setNotice({ type: 'ok', text: `Invoice ${format.toUpperCase()} downloaded.` }) }
+    catch (error) { setNotice({ type: 'error', text: error?.message || 'Could not export invoice.' }) }
+    finally { setInvoiceExport('') }
+  }
   const order = orders.data?.find((o) => o.id === id)
   const back = <Link to={listPath} className="mb-5 inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline"><ArrowLeft size={16} /> All orders</Link>
   if (orders.loading && !orders.data) return <p className="py-10 text-center text-ink/60">Loading…</p>
@@ -214,6 +267,8 @@ export default function OrderDetailPage() {
       }, { magazineTotal: 0, addonTotal: 0, otherTotal: 0 })
       const deliveryCharge = Math.max(0, Number(editForm.deliveryCharge) || 0)
       const rushCharge = Math.max(0, Number(editForm.rushCharge) || 0)
+      const total = totals.magazineTotal + totals.addonTotal + totals.otherTotal + deliveryCharge + rushCharge
+      const advancePaid = Math.min(total, Math.max(0, Number(editForm.advancePaid) || 0))
       const deliveryInfo = {
         ...(order.deliveryInfo ?? {}),
         locationLabel: editForm.locationLabel,
@@ -247,7 +302,8 @@ export default function OrderDetailPage() {
         delivery,
         deliveryCharge,
         rushCharge,
-        total: totals.magazineTotal + totals.addonTotal + totals.otherTotal + deliveryCharge + rushCharge,
+        advancePaid,
+        total,
       })
       await orders.reload(); setEditing(false); setNotice({ type: 'ok', text: 'Order details updated.' })
     } catch { setNotice({ type: 'error', text: 'Order details could not be saved.' }) }
@@ -266,6 +322,7 @@ export default function OrderDetailPage() {
       trackingUrl: order.trackingUrl ?? '',
       itemPrices: allItems.map((item) => String(item.price ?? 0)),
       deliveryCharge: String(order.deliveryCharge ?? 0), rushCharge: String(order.rushCharge ?? 0),
+      advancePaid: String(order.advancePaid ?? 0),
     })
     setEditing(true)
   }
@@ -277,7 +334,7 @@ export default function OrderDetailPage() {
       recipient_phone: localPhone,
       alternative_phone: c.phone && c.phone !== (c.deliveryPhone || c.phone) ? String(c.phone).replace(/\D/g, '').replace(/^880(?=1)/, '') : '',
       recipient_address: c.address || '',
-      cod_amount: String(Number(order.total) || 0),
+      cod_amount: String(Math.max(0, (Number(order.total) || 0) - (Number(order.advancePaid) || 0))),
       item_description: allItems.map((item) => item.name).filter(Boolean).join(' + '),
       note: '',
     })
@@ -333,7 +390,7 @@ export default function OrderDetailPage() {
     {back}
     <header className="mb-5 flex items-start justify-between gap-2 sm:mb-7 sm:items-end sm:gap-4">
       <div className="min-w-0 flex-1"><div className="mb-2 flex flex-wrap items-center gap-2"><StatusBadge status={order.status} /><UrgencyPill urgency={urgency} /></div><h1 className="break-words font-serif text-[1.7rem] leading-tight sm:text-[2.1rem]">Order {order.id}</h1><div className="mt-1 flex items-baseline justify-between gap-2 sm:block"><p className="text-xs text-ink/60 sm:text-sm">Placed {when(order.createdAt)}</p><p className="shrink-0 font-serif text-xl font-semibold sm:hidden">{formatPrice(order.total)}</p></div></div>
-      <div className="flex shrink-0 items-start gap-2 sm:items-end sm:gap-4"><button type="button" title="Copy production summary" aria-label="Copy production summary" onClick={copySummary} className="inline-flex size-10 items-center justify-center rounded-xl border border-sand bg-white text-brand transition hover:bg-cream sm:size-11"><Copy size={17} /></button><div className="hidden text-right sm:block"><p className="text-xs uppercase tracking-widest text-ink/50">Total amount</p><p className="font-serif text-3xl font-semibold">{formatPrice(order.total)}</p></div></div>
+      <div className="flex shrink-0 flex-wrap items-start justify-end gap-2 sm:items-end sm:gap-4"><button type="button" title="Copy production summary" aria-label="Copy production summary" onClick={copySummary} className="inline-flex size-10 items-center justify-center rounded-xl border border-sand bg-white text-brand transition hover:bg-cream sm:size-11"><Copy size={17} /></button><button type="button" disabled={!!invoiceExport} onClick={() => exportInvoice("pdf")} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-brand px-3 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60 sm:min-h-11 sm:px-4 sm:text-sm"><Download size={16} />{invoiceExport === "pdf" ? "Making PDF…" : "Invoice PDF"}</button><button type="button" disabled={!!invoiceExport} onClick={() => exportInvoice("jpg")} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-sand bg-white px-3 text-xs font-semibold text-brand transition hover:bg-cream disabled:opacity-60 sm:min-h-11 sm:px-4 sm:text-sm">{invoiceExport === "jpg" ? "Making JPG…" : "Invoice JPG"}</button><div className="hidden text-right sm:block"><p className="text-xs uppercase tracking-widest text-ink/50">Total amount</p><p className="font-serif text-3xl font-semibold">{formatPrice(order.total)}</p></div></div>
     </header>
 
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -409,6 +466,8 @@ export default function OrderDetailPage() {
             <div className="flex justify-between gap-3 border-b border-dashed border-sand py-2"><dt className="font-semibold">Product price</dt><dd className="font-medium">{formatPrice(subtotal)}</dd></div>
             {order.deliveryInfo && <div className="flex justify-between gap-3 border-b border-dashed border-sand py-2"><dt className="text-ink/65">Delivery charge</dt><dd>{formatPrice(order.deliveryCharge || 0)}</dd></div>}
             {!!order.rushCharge && <div className="flex justify-between gap-3 py-2"><dt className="text-ink/65">Rush delivery</dt><dd>{formatPrice(order.rushCharge)}</dd></div>}
+            <div className="flex justify-between gap-3 border-t border-dashed border-sand py-2"><dt className="text-ink/65">Advance paid</dt><dd>{formatPrice(order.advancePaid || 0)}</dd></div>
+            <div className="flex justify-between gap-3 py-1 font-semibold"><dt>Due on delivery</dt><dd>{formatPrice(Math.max(0, (Number(order.total) || 0) - (Number(order.advancePaid) || 0)))}</dd></div>
           </dl>
           <div className="mt-3 flex items-baseline justify-between gap-3 rounded-xl bg-brand px-4 py-3 text-white"><span className="text-sm">Total amount</span><span className="font-serif text-2xl font-semibold">{formatPrice(order.total)}</span></div>
         </Card>
@@ -428,11 +487,13 @@ export default function OrderDetailPage() {
       <fieldset className="space-y-3"><legend className="mb-2 text-xs font-semibold uppercase tracking-widest text-ink/60">Prices (৳)</legend>
         {allItems.map((item, index) => <label key={`${item.id}-${index}`} className="grid grid-cols-[minmax(0,1fr)_120px] items-center gap-3 text-sm"><span className="min-w-0 truncate">{item.name} <span className="text-xs text-ink/55">× {item.qty}</span></span><input aria-label={`${item.name} unit price`} type="number" min="0" step="1" className={inputClass} value={editForm.itemPrices[index]} onChange={(e) => setEditForm({ ...editForm, itemPrices: editForm.itemPrices.map((price, i) => i === index ? e.target.value : price) })} /></label>)}
         <div className="grid gap-3 sm:grid-cols-2"><label className="block text-xs text-ink/60">Delivery charge<input type="number" min="0" step="1" className={`${inputClass} mt-1`} value={editForm.deliveryCharge} onChange={(e) => setEditForm({ ...editForm, deliveryCharge: e.target.value })} /></label><label className="block text-xs text-ink/60">Rush delivery charge<input type="number" min="0" step="1" className={`${inputClass} mt-1`} value={editForm.rushCharge} onChange={(e) => setEditForm({ ...editForm, rushCharge: e.target.value })} /></label></div>
+        <label className="block text-xs text-ink/60">Advance paid (৳)<input type="number" min="0" max={Number(order.total) || undefined} step="1" className={`${inputClass} mt-1`} value={editForm.advancePaid} onChange={(e) => setEditForm({ ...editForm, advancePaid: e.target.value })} /><span className="mt-1 block text-[11px] text-ink/50">This amount will be deducted from the cash on delivery amount.</span></label>
       </fieldset>
       <div className="flex justify-end gap-2 border-t border-sand pt-4"><button type="button" onClick={() => setEditing(false)} className="min-h-11 rounded-xl border border-sand px-4 text-sm">Cancel</button><button type="submit" className="min-h-11 rounded-xl bg-brand px-4 text-sm font-semibold text-white">Save changes</button></div>
     </form></div>}
     {dispatchForm && <div role="dialog" aria-modal="true" aria-labelledby="steadfast-title" className="fixed inset-0 z-[80] grid place-items-center bg-black/50 p-4"><form onSubmit={submitDispatch} className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-2xl border border-sand bg-[#fdfcf9] p-5 shadow-xl sm:p-6">
       <div className="flex items-center justify-between"><div><h2 id="steadfast-title" className="font-serif text-2xl">Steadfast dispatch</h2><p className="text-xs text-ink/55">Order {order.id} · Review courier details</p></div><button type="button" disabled={dispatching} onClick={() => setDispatchForm(null)} className="rounded-lg px-3 py-1 text-sm hover:bg-cream">Close</button></div>
+      <p className="rounded-xl bg-cream p-3 text-sm">Advance paid: <strong>{formatPrice(order.advancePaid || 0)}</strong> · Due on delivery: <strong>{formatPrice(Math.max(0, (Number(order.total) || 0) - (Number(order.advancePaid) || 0)))}</strong></p>
       <div className="grid gap-3 sm:grid-cols-2">
         {[['recipient_name','Recipient name','text'],['recipient_phone','Recipient phone','tel'],['alternative_phone','Alternative phone (optional)','tel'],['cod_amount','Cash on delivery amount (৳)','number'],['item_description','Parcel description','text']].map(([key,label,type]) => <label key={key} className={`block text-xs text-ink/60 ${key === 'item_description' ? 'sm:col-span-2' : ''}`}>{label}<input required={key !== 'alternative_phone'} min={type === 'number' ? '0' : undefined} step={type === 'number' ? '1' : undefined} className={`${inputClass} mt-1`} type={type} value={dispatchForm[key]} onChange={(e) => setDispatchForm({ ...dispatchForm, [key]: e.target.value })} /></label>)}
         <label className="block text-xs text-ink/60 sm:col-span-2">Delivery address<textarea required rows={3} className={`${inputClass} mt-1`} value={dispatchForm.recipient_address} onChange={(e) => setDispatchForm({ ...dispatchForm, recipient_address: e.target.value })} /></label>

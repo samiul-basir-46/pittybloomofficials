@@ -280,10 +280,11 @@ function buildItem(input, config, photos, referenceFile) {
     if (quantity !== 1 || !CATEGORIES.includes(input.category)) throw new Error('Each magazine must be configured separately with a valid category.')
     for (const key of CATEGORY_REQUIRED[input.category] ?? []) if (!text(input.custom?.[key], 300)) throw new Error(`${CATEGORY_LABELS[key]} is required for this magazine.`)
     assertCovers(photos, input)
-    const details = [{ label: 'Occasion', value: input.category }]
+    const wrapping = input.wrapping === true
+    const details = [{ label: 'Occasion', value: input.category }, ...(wrapping ? [{ label: 'Wrapping', value: 'Yes · ৳30' }] : [])]
     for (const [key, value] of Object.entries(input.custom ?? {})) if (text(value, 300)) details.push({ label: CATEGORY_LABELS[key] ?? key, value: text(value, 300) })
     if (notes) details.push({ label: 'Additional notes', value: notes })
-    return { kind: 'magazine', id: 'custom-magazine', name: card.title, optionLabel: `${size.format} · ${size.pages} Pages`, qty: 1, price: Number(size.price), meta: { pages: size.pages, photos: size.photos || '', format: size.format }, details, photos: { count: photos.length, files: photos, names: photos.map((file) => file.name), front: coverName(photos, input.frontId), back: coverName(photos, input.backId), frontId: input.frontId, backId: input.backId } }
+    return { kind: 'magazine', id: 'custom-magazine', name: card.title, optionLabel: `${size.format} · ${size.pages} Pages`, qty: 1, price: Number(size.price) + (wrapping ? 30 : 0), meta: { pages: size.pages, photos: size.photos || '', format: size.format, wrapping }, details, photos: { count: photos.length, files: photos, names: photos.map((file) => file.name), front: coverName(photos, input.frontId), back: coverName(photos, input.backId), frontId: input.frontId, backId: input.backId } }
   }
   if (input.type === 'song-book') {
     const book = config.songBooks?.find((row) => row.id === String(input.productId)) ?? config.songBooks?.[0]

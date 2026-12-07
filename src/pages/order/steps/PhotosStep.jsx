@@ -4,13 +4,15 @@ import { Card } from '../components/FormField'
 import { copyTitle } from '../lib/copies'
 import { parseRange } from '../lib/pricing'
 import { photoStore } from '../lib/photoStore'
+import { magazinePhotoGuide } from '../../../shared/utils/magazinePhotoGuide'
 
 function PhotoPanel({ copy, ctx, refresh }) {
   const { occasions, draft, update } = ctx
   const input = useRef(null)
   const [message, setMessage] = useState('')
   const photos = photoStore.list(copy.key)
-  const range = parseRange(copy.size.photos)
+  const photoGuide = magazinePhotoGuide(copy.size.pages, copy.size.photos)
+  const range = parseRange(photoGuide)
   const meta = draft.photos[copy.key] ?? {}
   const front = photos.find((p) => p.id === meta.front)?.id
   const back = photos.find((p) => p.id === meta.back)?.id
@@ -57,7 +59,7 @@ function PhotoPanel({ copy, ctx, refresh }) {
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-1 font-bold">{copyTitle(copy)}</h2>
         {theme && <span className="rounded-full border border-sand bg-cream px-3 py-1 text-xs font-medium">Theme: {theme.label}</span>}
-        {range && <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">Recommended: {copy.size.photos} photos</span>}
+        {photoGuide && <span className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-medium text-amber-900">Recommended: {photoGuide}</span>}
         <span className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800" aria-live="polite">
           {photos.length} photo{photos.length === 1 ? '' : 's'} added
         </span>

@@ -34,6 +34,25 @@ const localDate = (value) => {
 }
 const orderDate = (order) => new Date(order.createdAt)
 const phoneOf = (order) => order.customer?.phone || order.customer?.whatsapp || order.deliveryInfo?.phone || '—'
+const searchValuesOf = (order) => [
+  order.id,
+  order.customer?.name,
+  order.customer?.recipient,
+  order.deliveryInfo?.recipient,
+  order.recipientName,
+  phoneOf(order),
+  order.customer?.deliveryPhone,
+  order.customer?.customerPhone,
+  order.deliveryInfo?.phone,
+  order.customerPhone,
+  order.customer?.instagram,
+  order.trackingNumber,
+  order.tracking_code,
+  order.consignmentId,
+  order.consignment_id,
+  order.steadfastConsignment,
+  ...order.items.flatMap((item) => [item.name, item.optionLabel]),
+].filter(Boolean)
 const instagramOf = (order) => String(order.customer?.instagram || '').trim().replace(/^@+/, '')
 const categoryOf = (item) => {
   const category = CATEGORY_TABS.find((tab) => tab.matches(item))
@@ -115,7 +134,11 @@ export default function OrdersPage({ fixedView = 'all' }) {
     const matchesDate = dateFilter === 'all' || (dateFilter === 'today' ? localDate(order.createdAt) === localDate(now) : dateFilter === '30d' ? age <= 30 * 86400000 && age >= 0 : age <= 7 * 86400000 && age >= 0)
     const statusMatchesList = fixedView === 'completed' ? order.status === 'Delivered' : fixedView === 'cancelled' ? order.status === 'Cancelled' : true
     const matchesStatus = statusFilter === 'all' || (statusFilter === 'pending' ? PENDING.includes(order.status) : statusFilter === 'dispatched' ? order.status === 'Shipped' : statusFilter === 'completed' ? order.status === 'Delivered' : order.status === 'Cancelled')
-    const matchesSearch = !search || [order.id, order.customer?.name, phoneOf(order), order.customer?.instagram, ...order.items.flatMap((item) => [item.name, item.optionLabel])].some((value) => String(value ?? '').toLowerCase().includes(search))
+    const searchDigits = search.replace(/\D/g, '')
+    const matchesSearch = !search || searchValuesOf(order).some((value) => {
+      const text = String(value).toLowerCase()
+      return text.includes(search) || (searchDigits.length > 0 && /\d/.test(text) && text.replace(/\D/g, '').includes(searchDigits))
+    })
     const selectedCategory = CATEGORY_TABS.find((tab) => tab.id === category)
     const matchesCategory = !selectedCategory || order.items.some(selectedCategory.matches)
     const matchesUrgency = urgencyFilter === 'all' || urgency.level === urgencyFilter

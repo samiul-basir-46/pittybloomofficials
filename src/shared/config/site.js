@@ -35,7 +35,7 @@ export const SITE = {
   },
   whatsapp: '8801622000471',
   deliveryNote: 'Delivery charge and payment details are confirmed with you after we receive your order.',
-  email: 'hello@pittybloom.com',
+  email: 'pittybloomofficials@gmail.com',
   instagram: '@pitty_bloom',
   instagramUrl: 'https://www.instagram.com/pitty_bloom/',
   facebookUrl: 'https://www.facebook.com/pittybloom.bd',

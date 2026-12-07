@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ClipboardList, Clock3, Flame, Truck, Wallet } from 'lucide-react'
+import { ClipboardList, Clock3, Flame, Truck, Users, Wallet } from 'lucide-react'
 import useAsync from '../shared/hooks/useAsync'
 import useOrders from '../shared/hooks/useOrders'
 import { getOrderSettings } from '../shared/services/contentService'
 import { formatPrice } from '../shared/utils/format'
 import { ACTIVE_STATUSES, compareByDelivery, getUrgency } from '../shared/utils/urgency'
+import { watchVisitorStats } from '../shared/services/visitorAnalytics'
 
 const COLORS = { pending: '#B8892B', dispatched: '#4F7491', completed: '#4D8A4F', cancelled: '#9A958A' }
 const CATEGORIES = [
@@ -107,6 +108,8 @@ function StatusPill({ status }) {
 }
 
 export default function Dashboard() {
+  const [visitorStats, setVisitorStats] = useState(null)
+  useEffect(() => watchVisitorStats(setVisitorStats, () => {}), [])
   const ordersQuery = useOrders()
   const settingsQuery = useAsync(getOrderSettings)
   const now = useMemo(() => new Date(), [])
@@ -154,6 +157,7 @@ export default function Dashboard() {
     </header>
 
     <section className="mb-5 grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-4" aria-label="Store overview">
+      <Stat label="Visitors online" value={visitorStats?.online ?? '—'} icon={Users} note={{ value: visitorStats?.total?.toLocaleString() ?? 'Loading', label: 'total visits' }} noteTone="text-[#2F5230]" />
       <Stat label="Today’s orders" value={todayOrders.length} icon={ClipboardList} note={{ value: percentageChange(todayOrders.length, yesterdayOrders.length), label: 'vs yesterday' }} />
       <Stat label="Pending dispatch" value={pending.length} icon={Clock3} note={{ value: `${overdue + urgent} urgent`, label: 'need action' }} noteTone="text-[#8F3A31]" />
       <Stat label="Dispatched" value={dispatched.length} icon={Truck} note={{ value: `+${dispatched.filter((order) => isSameDay(order.statusUpdatedAt, now)).length}`, label: 'since yesterday' }} />

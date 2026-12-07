@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react'
+import { Suspense, lazy, useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import Layout from './shared/layout/Layout'
 import ScrollToTop from './shared/layout/ScrollToTop'
@@ -32,6 +32,7 @@ const Dashboard = lazy(() => import('./admin/Dashboard'))
 const ItemManager = lazy(() => import('./admin/ItemManager'))
 const SettingsPage = lazy(() => import('./admin/SettingsPage'))
 const OrdersPage = lazy(() => import('./admin/OrdersPage'))
+const RevenuePage = lazy(() => import('./admin/RevenuePage'))
 const OrderDetailPage = lazy(() => import('./admin/OrderDetailPage'))
 import OrderDetailsPage from './pages/order-details/OrderDetailsPage'
 import OrderPage from './pages/order/OrderPage'
@@ -54,8 +55,10 @@ const PhotoStripSettingsPage = lazy(() => import('./admin/PhotoStripSettingsPage
 const AddOrderPage = lazy(() => import('./admin/AddOrderPage'))
 const StickerSettingsPage = lazy(() => import('./admin/StickerSettingsPage'))
 import { AdminAuthProvider } from './admin/AdminAuthContext'
+import { startVisitorTracking } from './shared/services/visitorAnalytics'
 
 export default function App() {
+  useEffect(() => startVisitorTracking(), [])
   return (
     <>
       <ScrollToTop />
@@ -110,6 +113,7 @@ export default function App() {
           ))}
           <Route path="orders" element={<OrdersPage />} />
           <Route path="completed-orders" element={<OrdersPage fixedView="completed" />} />
+          <Route path="revenue" element={<RevenuePage />} />
           <Route path="cancelled-orders" element={<OrdersPage fixedView="cancelled" />} />
           <Route path="orders/new" element={<AddOrderPage />} />
           <Route path="orders/:id" element={<OrderDetailPage />} />

@@ -46,6 +46,7 @@ export default function BookViewer({ book, title, fallback }) {
     let instance
     const mount = host.current
     if (!mount) return undefined
+    setStatus('loading')
 
     // PageFlip removes its mount node when destroyed, so keep it outside React's managed tree.
     const holder = document.createElement('div')
