@@ -7,6 +7,7 @@ import useAsync from '../../shared/hooks/useAsync'
 import { getActiveAddons, getFrameDesigns, getGiftCards, getWishCards, getManualOrderCatalog, getMiniMagazines, getOrderSettings, getPolaroidProducts, getProducts, getSizes, getSongBooks } from '../../shared/services/contentService'
 import { parseOptions } from '../../shared/utils/options'
 import { formatPrice } from '../../shared/utils/format'
+import InvoiceButton from '../../shared/invoice/InvoiceButton'
 import { photoVault } from './photoVault'
 import { deliveryFee, detectOrderImageType, dhakaToday, expeditedSurcharge, minimumDeliveryDate, orderImageType, validBangladeshPhone, validUpload } from '../../shared/utils/manualOrderRules'
 import { inputClass } from '../../admin/classes'
@@ -687,6 +688,7 @@ export default function ManualOrderPage() {
         <p className="mt-1 text-sm leading-6 text-ink/70">After we share your design draft, please pay <strong>{formatPrice(advanceAmount)}</strong> (30% of your total) to proceed with your order. Our team will send the payment details using the contact information you provided.</p>
       </div>
       <p className="mt-5 text-xs leading-5 text-ink/55">Please keep your order number for reference.</p>
+      <InvoiceButton order={success} className="mt-6 justify-center" />
       <Link to="/" className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl border border-sand px-5 text-sm font-medium text-brand transition hover:bg-cream">Visit homepage</Link>
     </div>
   </Container>

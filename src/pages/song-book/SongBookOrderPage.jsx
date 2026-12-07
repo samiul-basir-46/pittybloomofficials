@@ -19,6 +19,7 @@ import { useCart } from '../../shared/context/CartContext'
 import useAsync from '../../shared/hooks/useAsync'
 import { formatPrice } from '../../shared/utils/format'
 import { useAuth } from '../../shared/context/AuthContext'
+import InvoiceButton from '../../shared/invoice/InvoiceButton'
 
 const STEPS = [
   { id: 'song', label: 'Customize' }, { id: 'photos', label: 'Photos' }, { id: 'delivery', label: 'Delivery' },
@@ -161,7 +162,13 @@ export default function SongBookOrderPage() {
   if (bookQuery.loading || settingsQuery.loading || resumeQuery.loading) return <p className="py-32 text-center text-ink/60">Loading your Song Book order…</p>
   if (bookQuery.error || settingsQuery.error) return <p className="py-32 text-center text-red-700">Could not load Song Book order settings.</p>
   if (!book) return <Container className="py-20"><Card className="mx-auto max-w-xl text-center"><h1 className="font-serif text-3xl">Song Book not found</h1><Button as={Link} to="/song-books" className="mt-6">Browse Song Books</Button></Card></Container>
-  if (success) return <Container className="py-20"><Card className="mx-auto max-w-xl text-center"><h1 className="font-serif text-3xl">Your Song Book order is placed</h1><p className="mt-3 text-ink/65">Order number: <strong>{success.id}</strong></p><p className="mt-2 text-ink/65">We’ll contact you with the next steps.</p><Button as={Link} className="mt-6" to="/song-books">Back to Song Books</Button></Card></Container>
+  if (success) {
+    const advanceAmount = Math.ceil((Number(success.total) || 0) * 0.3)
+    return <Container className="py-20"><Card className="mx-auto max-w-xl text-center"><h1 className="font-serif text-3xl">Your Song Book order is placed</h1><p className="mt-3 text-ink/65">Order number: <strong>{success.id}</strong></p><p className="mt-2 text-ink/65">We’ll contact you with the next steps.</p>
+      <div className="mt-6 rounded-2xl border border-brand/20 bg-[#FFFAF8] p-5 text-left"><p className="text-sm font-semibold text-brand">After reviewing your design draft</p><p className="mt-1 text-sm leading-6 text-ink/70">After we share your design draft, please pay <strong>{formatPrice(advanceAmount)}</strong> (30% of your total) to proceed with your order.</p></div>
+      <InvoiceButton order={success} className="mt-6 justify-center" />
+      <Button as={Link} className="mt-6" to="/song-books">Back to Song Books</Button></Card></Container>
+  }
 
   const ctx = { copies, occasions: [], draft, update, errors, clear, settings, now, totals, cartMode, productName: 'Song Book' }
   const headings = [

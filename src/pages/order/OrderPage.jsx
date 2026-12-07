@@ -426,7 +426,7 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
     return (
       <div className="bg-cream py-10 sm:py-16">
         <Container>
-          <Success orderId={result.order.id} total={result.order.total} />
+          <Success orderId={result.order.id} total={result.order.total} order={result.order} />
         </Container>
       </div>
     )

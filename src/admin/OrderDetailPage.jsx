@@ -16,7 +16,7 @@ import { longDate } from '../pages/order/lib/pricing'
 import { createSteadfastConsignment } from './steadfastApi'
 import { dispatchOrder } from './dispatchFlow'
 import { downloadPhotoZip } from './photoZip'
-import { SITE } from '../shared/config/site'
+import { downloadInvoice } from '../shared/invoice/downloadInvoice'
 
 const Card = ({ title, aside, children, className = '' }) => (
   <section className={`rounded-2xl border border-sand bg-white p-5 shadow-sm sm:p-6 ${className}`}>
@@ -44,51 +44,8 @@ const isSteadfastUrl = (value) => {
     return url.protocol === 'https:' && ['steadfast.com.bd', 'www.steadfast.com.bd'].includes(url.hostname)
   } catch { return false }
 }
-const invoiceEscape = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
-const invoiceDate = (value) => {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' })
-}
-async function downloadInvoice(order, format) {
-  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas'), import('jspdf')])
-  const customer = order.customer ?? {}
-  const items = order.items ?? []
-  const subtotal = items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0)
-  const deliveryCharge = Number(order.deliveryCharge ?? order.deliveryInfo?.standardCharge) || 0
-  const rushCharge = Number(order.rushCharge) || 0
-  const advancePaid = Number(order.advancePaid) || 0
-  const due = Math.max(0, (Number(order.total) || 0) - advancePaid)
-  const itemRows = items.map((item) => `<tr><td><strong>${invoiceEscape(item.name || 'Product')}</strong>${item.optionLabel ? `<small>${invoiceEscape(item.optionLabel)}</small>` : ''}</td><td class="num">${Number(item.qty) || 1}</td><td class="num">${invoiceEscape(formatPrice(item.price))}</td><td class="num">${invoiceEscape(formatPrice((Number(item.price) || 0) * (Number(item.qty) || 1)))}</td></tr>`).join('')
-  const deliveryInfo = order.deliveryInfo ?? {}
-  const address = [deliveryInfo.recipient || customer.name, deliveryInfo.address || customer.address, deliveryInfo.city || customer.city, deliveryInfo.locationLabel].filter(Boolean).join(', ')
-  const host = document.createElement('div')
-  host.style.cssText = 'position:fixed;left:-10000px;top:0;width:850px;background:#fff;z-index:-1'
-  host.innerHTML = `<style>*{box-sizing:border-box}.sheet{width:850px;background:#fff;color:#292521;padding:52px 58px;font:14px/1.5 Arial,sans-serif}.top{display:flex;justify-content:space-between;gap:24px;border-bottom:2px solid #532f30;padding-bottom:24px}.brand{font:bold 30px Georgia,serif;color:#532f30}.muted{color:#77716a}.invoice-title{text-align:right}.invoice-title h1{font:32px Georgia,serif;margin:0 0 6px}.meta{display:grid;grid-template-columns:1fr 1fr;gap:32px;margin:28px 0}.meta h2{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#817970;margin:0 0 8px}.meta p{margin:2px 0}table{width:100%;border-collapse:collapse;margin-top:26px}th{text-align:left;background:#f7f5f0;color:#6b665c;font-size:11px;text-transform:uppercase}th,td{padding:12px 10px;border-bottom:1px solid #ece8df}td small{display:block;color:#77716a;margin-top:3px}.num{text-align:right;white-space:nowrap}.totals{width:360px;margin:20px 0 0 auto}.line{display:flex;justify-content:space-between;gap:20px;padding:7px 0}.grand{border-top:2px solid #532f30;margin-top:6px;padding-top:12px;font-weight:700;font-size:18px}.due{border-radius:8px;background:#f5f0e8;padding:12px;margin-top:8px;display:flex;justify-content:space-between;font-weight:700}.foot{margin-top:50px;padding-top:18px;border-top:1px solid #ece8df;text-align:center;color:#77716a;font-size:12px}.foot strong{display:block;color:#532f30;font:20px Georgia,serif;margin-bottom:4px}</style><main class="sheet"><header class="top"><div><div class="brand">${invoiceEscape(SITE.name)}</div><div class="muted">${invoiceEscape(SITE.blurb)}</div><div class="muted">${invoiceEscape(SITE.email)} · ${invoiceEscape(SITE.whatsapp)}</div></div><div class="invoice-title"><h1>INVOICE</h1><strong>${invoiceEscape(order.id)}</strong><div class="muted">Issued ${invoiceEscape(invoiceDate(order.createdAt))}</div></div></header><section class="meta"><div><h2>Bill to</h2><p><strong>${invoiceEscape(customer.name || 'Customer')}</strong></p>${customer.phone ? `<p>${invoiceEscape(customer.phone)}</p>` : ''}${customer.email ? `<p>${invoiceEscape(customer.email)}</p>` : ''}${customer.instagram ? `<p>${invoiceEscape(customer.instagram)}</p>` : ''}${address ? `<p>${invoiceEscape(address)}</p>` : ''}</div><div><h2>Order details</h2><p>Order date: ${invoiceEscape(invoiceDate(order.createdAt))}</p><p>Status: ${invoiceEscape(order.status || 'New')}</p>${order.deliveryInfo?.date ? `<p>Delivery date: ${invoiceEscape(invoiceDate(order.deliveryInfo.date))}</p>` : ''}</div></section><table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th><th class="num">Amount</th></tr></thead><tbody>${itemRows || '<tr><td colspan="4">No items listed</td></tr>'}</tbody></table><section class="totals"><div class="line"><span>Items subtotal</span><strong>${invoiceEscape(formatPrice(subtotal))}</strong></div><div class="line"><span>Delivery charge</span><strong>${invoiceEscape(formatPrice(deliveryCharge))}</strong></div>${rushCharge ? `<div class="line"><span>Rush delivery</span><strong>${invoiceEscape(formatPrice(rushCharge))}</strong></div>` : ''}<div class="line grand"><span>Total</span><span>${invoiceEscape(formatPrice(order.total))}</span></div>${advancePaid ? `<div class="line"><span>Advance paid</span><strong>${invoiceEscape(formatPrice(advancePaid))}</strong></div>` : ''}<div class="due"><span>${advancePaid ? 'Due on delivery' : 'Amount due'}</span><span>${invoiceEscape(formatPrice(due))}</span></div></section><footer class="foot"><strong>Thank you for choosing PittyBloom</strong>Questions about this invoice? Contact us at ${invoiceEscape(SITE.email)} or WhatsApp ${invoiceEscape(SITE.whatsapp)}.</footer></main>`
-  document.body.append(host)
-  try {
-    const canvas = await html2canvas(host.querySelector('.sheet'), { scale: 2, backgroundColor: '#ffffff', useCORS: true })
-    const filename = `invoice-${safeFilenamePart(order.id) || 'order'}`
-    if (format === 'jpg') {
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.94))
-      if (!blob) throw new Error('Could not create the JPG file.')
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a'); link.href = url; link.download = `${filename}.jpg`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
-    } else {
-      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
-      const pageWidth = 210, pageHeight = 297
-      const sliceHeight = Math.floor(canvas.width * pageHeight / pageWidth)
-      for (let top = 0, page = 0; top < canvas.height; top += sliceHeight, page += 1) {
-        const section = document.createElement('canvas')
-        section.width = canvas.width
-        section.height = Math.min(sliceHeight, canvas.height - top)
-        section.getContext('2d').drawImage(canvas, 0, top, canvas.width, section.height, 0, 0, section.width, section.height)
-        if (page > 0) pdf.addPage()
-        pdf.addImage(section.toDataURL('image/jpeg', 0.94), 'JPEG', 0, 0, pageWidth, section.height * pageWidth / canvas.width)
-      }
-      pdf.save(`${filename}.pdf`)
-    }
-  } finally { host.remove() }
-}
+// Invoice look, PDF/JPG export and the "View invoice" preview modal are shared with the customer-facing pages
+// (src/shared/invoice) so admin and customer always see the same design.
 export function PhotoGallery({ photos }) {
   const { user } = useAdminAuth()
   const pageSize = 12
