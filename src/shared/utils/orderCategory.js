@@ -21,3 +21,7 @@ export const hasAlwaysUrgentItem = (order) => (order?.items ?? []).some((item) =
   const category = itemCategory(item)
   return Boolean(category) && !DATED.has(category)
 })
+
+// Whether this order contains an actual Magazine line (not Mini Pocket Magazine or Song Book). Only Magazine
+// orders carry the 30% advance-after-draft payment term; other products are paid on delivery.
+export const hasMagazineItem = (order) => (order?.items ?? []).some((item) => itemCategory(item) === 'magazine')

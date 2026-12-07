@@ -15,6 +15,7 @@ import { savedDrafts } from '../order/lib/savedDrafts'
 import { photoStore } from '../order/lib/photoStore'
 import { buildOrder } from '../../shared/utils/orders'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
+import { hasMagazineItem } from '../../shared/utils/orderCategory'
 import { formatPrice } from '../../shared/utils/format'
 import { deliveryFee } from '../../shared/utils/manualOrderRules'
 import { inputClass } from '../../admin/classes'
@@ -51,10 +52,10 @@ function Placed({ order }) {
       <p className="mt-3 text-ink/60">
         Order ID: <span className="font-bold text-ink">{order.id}</span>. We have saved your order and will contact you about delivery and payment.
       </p>
-      <div className="mt-6 w-full rounded-2xl border border-brand/20 bg-[#FFFAF8] p-5 text-left">
+      {hasMagazineItem(order) && <div className="mt-6 w-full rounded-2xl border border-brand/20 bg-[#FFFAF8] p-5 text-left">
         <p className="text-sm font-semibold text-brand">After reviewing your design draft</p>
         <p className="mt-1 text-sm leading-6 text-ink/70">After we share your design draft, please pay <strong>{formatPrice(Math.ceil((Number(order.total) || 0) * 0.3))}</strong> (30% of your total) to proceed with your order.</p>
-      </div>
+      </div>}
       <InvoiceButton order={order} className="mt-6 justify-center" />
       <div className="mt-8 flex flex-wrap justify-center gap-3">
         <Button as={Link} to="/magazines" variant="outline">

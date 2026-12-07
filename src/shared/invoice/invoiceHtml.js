@@ -1,6 +1,7 @@
 // One invoice design, used everywhere an invoice is shown or downloaded: the customer success screens, the
 // account order page, and the admin order page. Keep this file the only place that draws an invoice.
 import { SITE } from '../config/site'
+import { hasMagazineItem } from '../utils/orderCategory'
 import { formatPrice } from '../utils/format'
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -20,7 +21,9 @@ export function buildInvoiceHtml(order) {
   const advancePaid = Number(order.advancePaid) || 0
   const total = Number(order.total) || subtotal + deliveryCharge + rushCharge
   const due = Math.max(0, total - advancePaid)
-  const advanceDue = advancePaid ? 0 : Math.ceil(total * 0.3)
+  // Only Magazine orders carry the 30% advance-after-draft term; other products are paid on delivery.
+  const advanceApplies = hasMagazineItem(order)
+  const advanceDue = advancePaid || !advanceApplies ? 0 : Math.ceil(total * 0.3)
 
   const itemRows = items.map((item) => `<tr><td><strong>${escapeHtml(item.name || 'Product')}</strong>${item.optionLabel ? `<small>${escapeHtml(item.optionLabel)}</small>` : ''}</td><td class="num">${Number(item.qty) || 1}</td><td class="num">${escapeHtml(formatPrice(item.price))}</td><td class="num">${escapeHtml(formatPrice((Number(item.price) || 0) * (Number(item.qty) || 1)))}</td></tr>`).join('')
 
@@ -59,9 +62,14 @@ tbody small{display:block;color:#8C877C;margin-top:3px;font-size:12px}
 .due{border-radius:10px;background:#F7F5F0;padding:11px 14px;margin-top:8px;display:flex;justify-content:space-between;font-weight:700}
 .foot{margin-top:40px;padding-top:16px;border-top:1px solid #ECE8DF;text-align:center;color:#9A9488;font-size:11.5px}`
 
+  const paymentTermsText = advancePaid
+    ? `An advance of ${escapeHtml(formatPrice(advancePaid))} has been received. The remaining ${escapeHtml(formatPrice(due))} is due on delivery.`
+    : advanceApplies
+      ? `After we share your design draft for approval, an advance of <strong>${escapeHtml(formatPrice(advanceDue))} (30% of the total)</strong> is due to begin production. The remaining balance is paid on delivery.`
+      : `The full amount is payable on delivery.`
   const notesHtml = `<div class="notes">
     <h3>Payment terms</h3>
-    <p>${advancePaid ? `An advance of ${escapeHtml(formatPrice(advancePaid))} has been received. The remaining ${escapeHtml(formatPrice(due))} is due on delivery.` : `After we share your design draft for approval, an advance of <strong>${escapeHtml(formatPrice(advanceDue))} (30% of the total)</strong> is due to begin production. The remaining balance is paid on delivery.`}</p>
+    <p>${paymentTermsText}</p>
     <h3>Notes</h3>
     <p>Thank you for choosing ${escapeHtml(SITE.name)}. Questions about this invoice? Reach us at ${escapeHtml(SITE.email)} or WhatsApp ${escapeHtml(SITE.whatsapp)}.</p>
   </div>`
@@ -103,7 +111,7 @@ tbody small{display:block;color:#8C877C;margin-top:3px;font-size:12px}
         <div class="line"><span>Delivery</span><span>${escapeHtml(formatPrice(deliveryCharge))}</span></div>
         ${rushCharge ? `<div class="line"><span>Rush delivery</span><span>${escapeHtml(formatPrice(rushCharge))}</span></div>` : ''}
         <div class="line grand"><span>Total</span><span>${escapeHtml(formatPrice(total))}</span></div>
-        ${advancePaid ? `<div class="line"><span>Advance paid</span><span>${escapeHtml(formatPrice(advancePaid))}</span></div><div class="due"><span>Due on delivery</span><span>${escapeHtml(formatPrice(due))}</span></div>` : `<div class="advance"><div class="row"><span>Advance due (30%)</span><span>${escapeHtml(formatPrice(advanceDue))}</span></div><p>Due after your design draft is approved.</p></div>`}
+        ${advancePaid ? `<div class="line"><span>Advance paid</span><span>${escapeHtml(formatPrice(advancePaid))}</span></div><div class="due"><span>Due on delivery</span><span>${escapeHtml(formatPrice(due))}</span></div>` : advanceApplies ? `<div class="advance"><div class="row"><span>Advance due (30%)</span><span>${escapeHtml(formatPrice(advanceDue))}</span></div><p>Due after your design draft is approved.</p></div>` : `<div class="due"><span>Amount due</span><span>${escapeHtml(formatPrice(due))}</span></div>`}
       </div>
     </section>
     <footer class="foot">${escapeHtml(SITE.name)} · ${escapeHtml(SITE.email)} · ${escapeHtml(SITE.whatsapp)}</footer>

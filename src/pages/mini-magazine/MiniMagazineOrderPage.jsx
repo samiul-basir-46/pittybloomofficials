@@ -102,7 +102,7 @@ export default function MiniMagazineOrderPage() {
       <CheckCircle2 className="mx-auto text-green-600" size={44} />
       <h1 className="mt-4 font-serif text-3xl">Your order is confirmed</h1>
       <p className="mt-2 text-sm text-ink/60">Order ID: <strong className="text-ink">{placedOrder.id}</strong>. We’ll contact you to confirm delivery and payment.</p>
-      <div className="mt-6 rounded-2xl border border-brand/20 bg-[#FFFAF8] p-5 text-left"><p className="text-sm font-semibold text-brand">After reviewing your design draft</p><p className="mt-1 text-sm leading-6 text-ink/70">After we share your design draft, please pay <strong>{formatPrice(Math.ceil((Number(placedOrder.total) || 0) * 0.3))}</strong> (30% of your total) to proceed with your order.</p></div>
+      
       <InvoiceButton order={placedOrder} className="mt-6 justify-center" />
       <Button className="mt-6" onClick={() => navigate('/account')}>View my orders</Button>
     </section> : <>

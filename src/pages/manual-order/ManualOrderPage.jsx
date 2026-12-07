@@ -8,6 +8,7 @@ import { getActiveAddons, getFrameDesigns, getGiftCards, getWishCards, getManual
 import { parseOptions } from '../../shared/utils/options'
 import { formatPrice } from '../../shared/utils/format'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
+import { hasMagazineItem } from '../../shared/utils/orderCategory'
 import { photoVault } from './photoVault'
 import { deliveryFee, detectOrderImageType, dhakaToday, expeditedSurcharge, minimumDeliveryDate, orderImageType, validBangladeshPhone, validUpload } from '../../shared/utils/manualOrderRules'
 import { inputClass } from '../../admin/classes'
@@ -683,10 +684,10 @@ export default function ManualOrderPage() {
         <div className="mt-3 flex items-center justify-between gap-4"><span className="text-sm text-ink/60">Total</span><strong className="text-xl text-brand">{formatPrice(success.total)}</strong></div>
         <p className="mt-2 text-xs leading-5 text-ink/55">Delivery: {success.delivery} · {success.deliveryInfo?.date}</p>
       </div>
-      <div className="mt-5 rounded-2xl border border-brand/20 bg-[#FFFAF8] p-5 text-left">
+      {hasMagazineItem(success) && <div className="mt-5 rounded-2xl border border-brand/20 bg-[#FFFAF8] p-5 text-left">
         <p className="text-sm font-semibold text-brand">After reviewing your design draft</p>
         <p className="mt-1 text-sm leading-6 text-ink/70">After we share your design draft, please pay <strong>{formatPrice(advanceAmount)}</strong> (30% of your total) to proceed with your order. Our team will send the payment details using the contact information you provided.</p>
-      </div>
+      </div>}
       <p className="mt-5 text-xs leading-5 text-ink/55">Please keep your order number for reference.</p>
       <InvoiceButton order={success} className="mt-6 justify-center" />
       <Link to="/" className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl border border-sand px-5 text-sm font-medium text-brand transition hover:bg-cream">Visit homepage</Link>
