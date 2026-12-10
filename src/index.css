@@ -22,11 +22,9 @@
   @keyframes page-in {
     from {
       opacity: 0;
-      transform: translateY(48px);
     }
     to {
       opacity: 1;
-      transform: translateY(0);
     }
   }
 
@@ -80,7 +78,7 @@ main [data-motion-item] {
 main > div > section.motion-visible,
 main [data-motion-item].motion-visible {
   opacity: 1;
-  transform: translateY(0);
+  transform: none;
 }
 
 main [data-motion-item]:nth-child(2) { transition-delay: 70ms; }
@@ -319,6 +317,145 @@ main [data-motion-item]:nth-child(5) { transition-delay: 280ms; }
   text-align: center;
 }
 
+@keyframes admin-breathe {
+  0%, 100% { transform: scale(1); opacity: 0.95; }
+  50% { transform: scale(1.12); opacity: 1; }
+}
+
+@keyframes admin-breathe-ring {
+  0% { transform: scale(1); opacity: 0.45; }
+  70% { transform: scale(2.15); opacity: 0; }
+  100% { transform: scale(2.15); opacity: 0; }
+}
+
+@keyframes admin-card-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes admin-page-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes admin-flash {
+  0% { color: #532f30; }
+  100% { color: inherit; }
+}
+
+@keyframes admin-bar-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+@keyframes admin-stem-grow {
+  from { transform: scaleY(0); opacity: 0.2; }
+  to { transform: scaleY(1); opacity: 1; }
+}
+
+@keyframes admin-tick-in {
+  from { opacity: 0; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes admin-line-draw {
+  from { stroke-dashoffset: 1600; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes admin-area-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes admin-point-pop {
+  0% { transform: scale(0.45); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes admin-tooltip-in {
+  from { opacity: 0; transform: translateY(5px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes admin-halo-in {
+  from { opacity: 0; transform: scale(0.6); }
+  to { opacity: 0.16; transform: scale(1); }
+}
+
+.admin-live-dot {
+  position: relative;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  animation: admin-breathe 2.2s ease-in-out infinite;
+}
+
+.admin-live-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  animation: admin-breathe-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.admin-card-enter {
+  animation: admin-card-in 0.48s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.admin-page-enter {
+  animation: admin-page-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.admin-value-flash {
+  animation: admin-flash 0.65s ease-out;
+}
+
+.admin-bar-fill {
+  transform-origin: left center;
+  animation: admin-bar-grow 0.72s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.admin-line-draw {
+  stroke-dasharray: 1600;
+  stroke-dashoffset: 1600;
+  animation: admin-line-draw 1.05s cubic-bezier(0.22, 0.8, 0.3, 1) forwards;
+}
+
+.admin-area-in {
+  animation: admin-area-in 0.7s ease-out 0.18s backwards;
+}
+
+.admin-tooltip-in {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: admin-tooltip-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.admin-halo-in {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: admin-halo-in 0.22s ease-out both;
+}
+
+.admin-stem-bar {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: admin-stem-grow 0.62s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.admin-tick-line {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: admin-tick-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.admin-nav-pill {
+  will-change: transform, height;
+}
+
 @media (prefers-reduced-motion: reduce) {
   main > div > section,
   main [data-motion-item],
@@ -330,5 +467,28 @@ main [data-motion-item]:nth-child(5) { transition-delay: 280ms; }
   }
 
   .opening-intro { display: none; }
+
+  .admin-nav-pill {
+    transition: none !important;
+  }
+
+  .admin-live-dot,
+  .admin-live-dot::after,
+  .admin-card-enter,
+  .admin-page-enter,
+  .admin-value-flash,
+  .admin-bar-fill,
+  .admin-line-draw,
+  .admin-area-in,
+  .admin-tooltip-in,
+  .admin-halo-in,
+  .admin-stem-bar,
+  .admin-tick-line {
+    animation: none !important;
+  }
+
+  .admin-line-draw {
+    stroke-dashoffset: 0 !important;
+  }
 }
 

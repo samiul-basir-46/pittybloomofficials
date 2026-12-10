@@ -10,7 +10,7 @@ import ContactStep from '../order/steps/ContactStep'
 import { Card, Input } from '../order/components/FormField'
 import { emptyContact, emptyDelivery } from '../order/lib/orderDraft'
 import { photoStore } from '../order/lib/photoStore'
-import { calcTotals, checkDate, longDate, orderingDay } from '../order/lib/pricing'
+import { calcTotals, checkDate, longDate } from '../order/lib/pricing'
 import { cleanInstagram, validateCartDelivery, validateContact, validateDelivery } from '../order/lib/validation'
 import { buildOrder } from '../../shared/utils/orders'
 import { ordersApi, getSongBook, getOrderSettings } from '../../shared/services/contentService'
@@ -20,6 +20,7 @@ import useAsync from '../../shared/hooks/useAsync'
 import { formatPrice } from '../../shared/utils/format'
 import { useAuth } from '../../shared/context/AuthContext'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
+import OrderConfirmationNotes from '../../shared/ui/OrderConfirmationNotes'
 
 const STEPS = [
   { id: 'song', label: 'Customize' }, { id: 'photos', label: 'Photos' }, { id: 'delivery', label: 'Delivery' },
@@ -74,7 +75,11 @@ export default function SongBookOrderPage() {
       restored.current = true
     }
   }, [resumeQuery.data, pagesFromUrl])
-  useEffect(() => { void photoStore.hydrate(draft.key, draft.photos[draft.key]?.files ?? []).then(refreshPhotos) }, [draft.key])
+  useEffect(() => {
+    let active = true
+    void photoStore.hydrate(draft.key, draft.photos[draft.key]?.files ?? []).then(() => { if (active) refreshPhotos() })
+    return () => { active = false }
+  }, [draft.key])
   useEffect(() => { if (!success) { try { sessionStorage.setItem(DRAFT_KEY(id), JSON.stringify(draft)) } catch {} } }, [draft, success, id])
   const totals = calcTotals({ copies, location: draft.delivery.location, date: draft.delivery.date, settings, now })
   const update = (fn) => setDraft((current) => fn(current))
@@ -163,7 +168,8 @@ export default function SongBookOrderPage() {
   if (bookQuery.error || settingsQuery.error) return <p className="py-32 text-center text-red-700">Could not load Song Book order settings.</p>
   if (!book) return <Container className="py-20"><Card className="mx-auto max-w-xl text-center"><h1 className="font-serif text-3xl">Song Book not found</h1><Button as={Link} to="/song-books" className="mt-6">Browse Song Books</Button></Card></Container>
   if (success) {
-    return <Container className="py-20"><Card className="mx-auto max-w-xl text-center"><h1 className="font-serif text-3xl">Your Song Book order is placed</h1><p className="mt-3 text-ink/65">Order number: <strong>{success.id}</strong></p><p className="mt-2 text-ink/65">We’ll contact you with the next steps.</p>
+    return <Container className="py-20"><Card className="mx-auto max-w-xl text-center"><h1 className="font-serif text-3xl">Your Song Book order has been placed</h1><p className="mt-3 text-ink/65">Order number: <strong>{success.id}</strong></p>
+      <OrderConfirmationNotes order={success} total={success.total} showAdvance={false} showDraftNotice className="mt-6" />
       <InvoiceButton order={success} className="mt-6 justify-center" />
       <Button as={Link} className="mt-6" to="/song-books">Back to Song Books</Button></Card></Container>
   }
@@ -198,7 +204,7 @@ export default function SongBookOrderPage() {
           ['Pages', `${draft.pages} pages`], ['Category', draft.category], [draft.category === 'Personal' ? 'Name' : 'Names', draft.name], ['Song name', draft.songName], ['Lyrics', draft.lyrics], ['Photos', `${photoStore.list(draft.key).length} uploaded`], ['Recipient', draft.delivery.recipient || 'Same as contact'], ['Delivery', `${draft.delivery.location === 'inside' ? 'Inside Dhaka' : 'Outside Dhaka'} · ${longDate(draft.delivery.date)}`], ['Contact', `${draft.contact.name} · ${draft.contact.phone}`],
         ].map(([label, value]) => <div key={label} className="rounded-xl bg-cream/70 p-3"><dt className="text-xs text-ink/55">{label}</dt><dd className="mt-1 whitespace-pre-wrap text-sm font-medium">{value}</dd></div>)}</dl></Card>}
         {errors.submit && <p className="flex items-center gap-2 text-sm text-red-700"><AlertCircle size={16} />{errors.submit}</p>}
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-sand bg-white/95 px-3 py-3 lg:static lg:mt-6 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"><div className="mx-auto flex max-w-[1488px] items-center gap-2 sm:px-2 lg:gap-3 lg:px-0">
+        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-sand bg-white/95 px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:static lg:mt-6 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"><div className="mx-auto flex max-w-[1488px] items-center gap-2 sm:px-2 lg:gap-3 lg:px-0">
           <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5 max-[460px]:px-3" onClick={back} disabled={busy}><ArrowLeft size={16} /> Back</Button>
           <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5 max-[460px]:px-3" onClick={saveToCart} disabled={busy || saveState === 'saving'}><ShoppingCart size={16} /><span className="max-[460px]:sr-only">{saveState === 'saving' ? 'Saving…' : 'Save to Cart'}</span></Button>
           <div className="mr-auto shrink-0 leading-tight lg:hidden"><p className="text-xs text-ink/60">Total</p><p className="text-lg font-extrabold">{formatPrice(totals.total)}</p></div>

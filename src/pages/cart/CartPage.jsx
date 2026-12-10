@@ -15,6 +15,8 @@ import { savedDrafts } from '../order/lib/savedDrafts'
 import { photoStore } from '../order/lib/photoStore'
 import { buildOrder } from '../../shared/utils/orders'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
+import OrderConfirmationNotes from '../../shared/ui/OrderConfirmationNotes'
+import AdvancePaymentChoiceCard from '../../shared/ui/AdvancePaymentChoiceCard'
 import { hasMagazineItem } from '../../shared/utils/orderCategory'
 import { formatPrice } from '../../shared/utils/format'
 import { deliveryFee } from '../../shared/utils/manualOrderRules'
@@ -43,20 +45,24 @@ function EmptyCart() {
 }
 
 function Placed({ order }) {
+  const showDraftNotice = hasMagazineItem(order) || Boolean(order?.deliveryInfo?.date) || (order?.items ?? []).some((item) => ['song-book', 'mini-magazine', 'frame'].includes(item.kind))
   return (
-    <div className="mx-auto flex max-w-md flex-col items-center py-16 text-center">
+    <div className="mx-auto flex max-w-xl flex-col items-center py-12 text-center sm:py-16">
       <span className="grid size-20 place-items-center rounded-full bg-green-50 text-green-600">
         <CheckCircle2 size={38} />
       </span>
-      <h2 className="mt-6 font-serif text-3xl">Your order is confirmed</h2>
+      <h2 className="mt-6 font-serif text-3xl">Your order has been placed</h2>
       <p className="mt-3 text-ink/60">
-        Order ID: <span className="font-bold text-ink">{order.id}</span>. We have saved your order and will contact you about delivery and payment.
+        Order ID: <span className="font-bold text-ink">{order.id}</span>
       </p>
-      {hasMagazineItem(order) && <div className="mt-6 w-full rounded-2xl border border-brand/20 bg-[#FFFAF8] p-5 text-left">
-        <p className="text-sm font-semibold text-brand">After reviewing your design draft</p>
-        <p className="mt-1 text-sm leading-6 text-ink/70">After we share your design draft, please pay <strong>{formatPrice(Math.ceil((Number(order.total) || 0) * 0.3))}</strong> (30% of your total) to proceed with your order.</p>
-      </div>}
-      <InvoiceButton order={order} className="mt-6 justify-center" />
+      <AdvancePaymentChoiceCard order={order} className="mt-6 w-full" />
+      <OrderConfirmationNotes order={order} total={order.total} showAdvance={hasMagazineItem(order)} showDraftNotice={showDraftNotice} className="mt-5 w-full" />
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <Link to={`/account?order=${encodeURIComponent(order.id)}`} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:opacity-90">
+          View in My Orders
+        </Link>
+        <InvoiceButton order={order} className="justify-center" />
+      </div>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
         <Button as={Link} to="/magazines" variant="outline">
           Continue shopping
@@ -82,7 +88,7 @@ function SavedDrafts({ drafts, magazines, songBooks, onRemove }) {
           const productId = isSongBook ? (d.songBookId || d.productId) : d.magazineId
           const product = (isSongBook ? songBooks : magazines).find((item) => item.id === productId)
           const productUrl = isSongBook ? `/song-books/${productId}` : `/magazines/${productId}`
-          const resumeUrl = isSongBook ? `${productUrl}/order?mode=cart&draft=${encodeURIComponent(d.id)}&step=${d.step}` : `${productUrl}/order?mode=cart&draft=${encodeURIComponent(d.id)}&step=${d.step}`
+          const resumeUrl = `${productUrl}/order?mode=cart&draft=${encodeURIComponent(d.id)}&step=${d.step}`
           const percent = Math.round((d.step / d.totalSteps) * 100)
           return (
             <li key={d.id} className="flex gap-4 rounded-2xl border border-sand bg-white p-4 shadow-sm sm:p-5">
@@ -204,7 +210,9 @@ export default function CartPage() {
     }
   }
   const [placed, setPlaced] = useState(null)
-  const [checkoutOpen, setCheckoutOpen] = useState(() => search.get('checkout') === '1')
+  const incompleteOrder = items.find((item) => ['magazine', 'song-book'].includes(item.kind) && !item.meta?.cartDelivery)
+  const hasIncompleteMagazine = Boolean(incompleteOrder)
+  const [checkoutOpen, setCheckoutOpen] = useState(() => search.get('checkout') === '1' && !hasIncompleteMagazine)
   const [submitError, setSubmitError] = useState('')
   const savedOrderCheckout = items.find((item) => ['magazine', 'song-book'].includes(item.kind) && item.meta?.cartDelivery)?.meta?.cartDelivery
   const [customer, setCustomer] = useState(() => ({
@@ -226,25 +234,36 @@ export default function CartPage() {
     }))
   }, [profile.loading, profile.data, user?.displayName])
   useEffect(() => {
-    if (search.get('checkout') === '1') setCheckoutOpen(true)
-  }, [search])
+    if (search.get('checkout') === '1' && !hasIncompleteMagazine) setCheckoutOpen(true)
+  }, [search, hasIncompleteMagazine])
   const set = (key) => (e) => setCustomer((current) => ({ ...current, [key]: e.target.value }))
-  const incompleteOrder = items.find((item) => ['magazine', 'song-book'].includes(item.kind) && !item.meta?.cartDelivery)
-  const hasIncompleteMagazine = Boolean(incompleteOrder)
+  const savedLocation = savedOrderCheckout?.deliveryInfo?.location || ''
+  const needsDeliveryArea = items.length > 0 && !savedLocation
   const deliveryCharge = Number(savedOrderCheckout?.deliveryCharge) || 0
   const rushCharge = Number(savedOrderCheckout?.rushCharge) || 0
-  const hasFrameOrPolaroids = items.some((item) => item.kind === 'frame' || /frame|polaroid/i.test(`${item.id || ''} ${item.name || ''}`))
-  const productDeliveryCharge = deliveryFee(deliveryArea, deliverySettings)
-  const totalDeliveryCharge = hasFrameOrPolaroids ? Math.max(deliveryCharge, productDeliveryCharge) : deliveryCharge
+  const productDeliveryCharge = needsDeliveryArea ? deliveryFee(deliveryArea, deliverySettings) : 0
+  const totalDeliveryCharge = needsDeliveryArea
+    ? Math.max(deliveryCharge, productDeliveryCharge)
+    : (deliveryCharge || deliveryFee(savedLocation, deliverySettings))
+  const selectedAreaLabel = deliveryArea === 'inside' ? 'Inside Dhaka' : deliveryArea === 'outside' ? 'Outside Dhaka' : ''
+  const resolvedDeliveryLabel = needsDeliveryArea
+    ? (selectedAreaLabel && savedOrderCheckout?.deliveryLabel && !savedOrderCheckout.deliveryLabel.toLowerCase().startsWith(selectedAreaLabel.toLowerCase())
+      ? `${selectedAreaLabel} · ${savedOrderCheckout.deliveryLabel}`
+      : (selectedAreaLabel || savedOrderCheckout?.deliveryLabel || ''))
+    : (savedOrderCheckout?.deliveryLabel || '')
   const placeOrder = async (e) => {
     e.preventDefault()
     if (submitting.current || items.length === 0) return
+    if (hasIncompleteMagazine) {
+      beginCheckout()
+      return
+    }
     if (firebaseConfigured && !user) {
       navigate(`/account?next=${encodeURIComponent('/cart?checkout=1')}`)
       return
     }
     if (instagramProblem(customer.instagram)) { setCheckoutOpen(true); setSubmitError(`Instagram username: ${instagramProblem(customer.instagram)}`); return }
-    if (hasFrameOrPolaroids && !deliveryArea) { setSubmitError('Select Inside Dhaka or Outside Dhaka.'); return }
+    if (needsDeliveryArea && !deliveryArea) { setCheckoutOpen(true); setSubmitError('Select Inside Dhaka or Outside Dhaka.'); return }
     submitting.current = true
     setSubmitError('')
     submissionKey.current ??= globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -260,9 +279,13 @@ export default function CartPage() {
         extras: savedOrderCheckout ? {
           deliveryCharge: totalDeliveryCharge,
           rushCharge,
-          deliveryLabel: hasFrameOrPolaroids ? `${deliveryArea === 'inside' ? 'Inside' : 'Outside'} Dhaka${savedOrderCheckout.deliveryLabel ? ` · ${savedOrderCheckout.deliveryLabel}` : ''}` : savedOrderCheckout.deliveryLabel,
-          deliveryInfo: { ...savedOrderCheckout.deliveryInfo, ...(hasFrameOrPolaroids ? { location: deliveryArea, locationLabel: `${deliveryArea === 'inside' ? 'Inside' : 'Outside'} Dhaka` } : {}) },
-        } : hasFrameOrPolaroids ? { deliveryCharge: totalDeliveryCharge, deliveryLabel: `${deliveryArea === 'inside' ? 'Inside' : 'Outside'} Dhaka`, deliveryInfo: { location: deliveryArea, locationLabel: `${deliveryArea === 'inside' ? 'Inside' : 'Outside'} Dhaka` } } : {},
+          deliveryLabel: resolvedDeliveryLabel || savedOrderCheckout.deliveryLabel,
+          deliveryInfo: { ...savedOrderCheckout.deliveryInfo, ...(needsDeliveryArea ? { location: deliveryArea, locationLabel: selectedAreaLabel } : {}) },
+        } : needsDeliveryArea ? {
+          deliveryCharge: totalDeliveryCharge,
+          deliveryLabel: selectedAreaLabel,
+          deliveryInfo: { location: deliveryArea, locationLabel: selectedAreaLabel },
+        } : {},
       }), submissionKey.current)
       await photoStore.removeFiles(order.items.flatMap((item) => item.photos?.files ?? []))
       setPlaced(order)
@@ -333,12 +356,12 @@ export default function CartPage() {
                     <dd>{formatPrice(savings)}</dd>
                   </div>
                 )}
-                {(savedOrderCheckout?.deliveryLabel || (hasFrameOrPolaroids && deliveryArea)) && <div className="flex justify-between"><dt className="text-ink/60">Selected delivery</dt><dd className="text-right">{hasFrameOrPolaroids ? `${deliveryArea === 'inside' ? 'Inside' : deliveryArea === 'outside' ? 'Outside' : ''} Dhaka${savedOrderCheckout?.deliveryLabel ? ` · ${savedOrderCheckout.deliveryLabel}` : ''}` : savedOrderCheckout.deliveryLabel}</dd></div>}
-                {(deliveryCharge > 0 || productDeliveryCharge > 0) && <div className="flex justify-between"><dt className="text-ink/60">Delivery charge</dt><dd>{formatPrice(totalDeliveryCharge)}</dd></div>}
+                {resolvedDeliveryLabel && <div className="flex justify-between"><dt className="text-ink/60">Selected delivery</dt><dd className="text-right">{resolvedDeliveryLabel}</dd></div>}
+                {totalDeliveryCharge > 0 && <div className="flex justify-between"><dt className="text-ink/60">Delivery charge</dt><dd>{formatPrice(totalDeliveryCharge)}</dd></div>}
                 {rushCharge > 0 && <div className="flex justify-between"><dt className="text-ink/60">Rush delivery</dt><dd>{formatPrice(rushCharge)}</dd></div>}
-                {!savedOrderCheckout?.deliveryLabel && !hasFrameOrPolaroids && <div className="flex justify-between">
+                {!resolvedDeliveryLabel && <div className="flex justify-between">
                   <dt className="text-ink/60">Delivery</dt>
-                  <dd className="text-right text-ink/60">Confirmed on order</dd>
+                  <dd className="text-right text-ink/60">Select area at checkout</dd>
                 </div>}
                 <div className="flex justify-between border-t border-sand pt-3 text-lg">
                   <dt className="font-semibold">Total</dt>
@@ -353,7 +376,7 @@ export default function CartPage() {
                 <input className={inputClass} type="tel" placeholder="Delivery phone number" required value={customer.phone} onChange={set('phone')} />
                 <input className={inputClass} placeholder="Instagram username (e.g. @yourname)" aria-label="Instagram username" autoComplete="off" autoCapitalize="none" required value={customer.instagram} onChange={set('instagram')} />
                 <textarea className={inputClass} rows={3} placeholder="Delivery address" required value={customer.address} onChange={set('address')} />
-                {hasFrameOrPolaroids && <label className="block text-sm font-medium">Delivery area <span className="text-red-600">*</span><span className="relative mt-1 block"><select aria-label="Delivery area" required value={deliveryArea} onChange={(event) => { setDeliveryArea(event.target.value); setSubmitError('') }} className={`${inputClass} appearance-none pr-10`}><option value="">Select delivery area</option><option value="inside">Inside Dhaka — {formatPrice(deliveryFee('inside', deliverySettings))}</option><option value="outside">Outside Dhaka — {formatPrice(deliveryFee('outside', deliverySettings))}</option></select><ChevronDown aria-hidden="true" size={17} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#6B665C]" /></span></label>}
+                {needsDeliveryArea && <label className="block text-sm font-medium">Delivery area <span className="text-red-600">*</span><span className="relative mt-1 block"><select aria-label="Delivery area" required value={deliveryArea} onChange={(event) => { setDeliveryArea(event.target.value); setSubmitError('') }} className={`${inputClass} appearance-none pr-10`}><option value="">Select delivery area</option><option value="inside">Inside Dhaka — {formatPrice(deliveryFee('inside', deliverySettings))}</option><option value="outside">Outside Dhaka — {formatPrice(deliveryFee('outside', deliverySettings))}</option></select><ChevronDown aria-hidden="true" size={17} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#6B665C]" /></span></label>}
                 <input className={inputClass} placeholder="Delivery note (optional)" value={customer.note} onChange={set('note')} />
               </div> : <div className="border-t border-sand pt-5"><Button type="button" className="w-full gap-2 shadow-lg" onClick={beginCheckout}><ShoppingBag size={18} /> {hasIncompleteMagazine ? `Continue ${incompleteOrder.kind === 'song-book' ? 'Song Book' : 'magazine'} order` : 'Place order'}</Button></div>}
 
@@ -363,7 +386,7 @@ export default function CartPage() {
                 <ShoppingBag size={18} /> {firebaseConfigured && !user ? 'Sign in to place order' : 'Place order'}
               </Button>}
               <p className="text-center text-xs text-ink/50">
-                Your order will be saved here. We will contact you to confirm delivery and payment details.
+                Your order is confirmed as soon as you place it — no separate confirmation message will be sent right away.
               </p>
             </form>
           </div>

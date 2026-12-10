@@ -1,11 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ImagePlus, LoaderCircle, Plus, Trash2 } from 'lucide-react'
 import useAsync from '../shared/hooks/useAsync'
-import { getOrderSettings, ordersApi } from '../shared/services/contentService'
+import { getOrderSettings, getPolaroidProducts, getProducts, ordersApi } from '../shared/services/contentService'
+import { polaroidPricing, validPacks } from '../pages/polaroids/packs'
 import { uploadCatalogImage } from '../shared/services/catalogImageStore'
 import { compressImage } from '../shared/utils/compressImage'
-import { deliveryFee, dhakaToday, validBangladeshPhone } from '../shared/utils/manualOrderRules'
+import { deliveryFee, validBangladeshPhone } from '../shared/utils/manualOrderRules'
 import { formatPrice } from '../shared/utils/format'
 import { inputClass } from './classes'
 
@@ -24,13 +25,17 @@ const PRODUCT_TYPES = [
   { id: 'other', label: 'Other', line: { kind: 'product', id: 'other' } },
 ]
 const CHANNELS = ['WhatsApp', 'Messenger', 'Instagram', 'Phone call', 'Other']
-const newLine = () => ({ key: Math.random().toString(36).slice(2), type: 'magazine', name: '', details: '', qty: '1', price: '' })
+// Product types priced like the website: per-piece rate with quantity offers (e.g. 30+ or 50+ pieces).
+const OFFER_TYPES = ['polaroids', 'photo-strip']
+const newLine = () => ({ key: Math.random().toString(36).slice(2), type: 'magazine', productId: '', name: '', details: '', qty: '1', price: '' })
 const labelArea = (area) => (area === 'inside' ? 'Inside Dhaka' : 'Outside Dhaka')
 const Field = ({ label, required, children, hint }) => <label className="block text-sm font-medium">{label}{required && <span className="text-brand"> *</span>}<div className="mt-1">{children}</div>{hint && <span className="mt-1 block text-xs font-normal text-ink/50">{hint}</span>}</label>
 
 export default function AddOrderPage() {
   const navigate = useNavigate()
   const settings = useAsync(getOrderSettings).data ?? {}
+  const polaroidProducts = useAsync(getPolaroidProducts).data ?? []
+  const catalog = useAsync(getProducts).data ?? []
   const [channel, setChannel] = useState('WhatsApp')
   const [customer, setCustomer] = useState({ name: '', phone: '', instagram: '', address: '', city: '', area: 'inside', date: '', note: '' })
   const [lines, setLines] = useState([newLine()])
@@ -38,10 +43,45 @@ export default function AddOrderPage() {
   const [shots, setShots] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const busyRef = useRef(false)
+  const mountedRef = useRef(true)
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
 
   const setC = (key) => (event) => setCustomer((current) => ({ ...current, [key]: event.target.value }))
-  const setLine = (key, field, value) => setLines((list) => list.map((line) => line.key === key ? { ...line, [field]: value } : line))
-  const subtotal = lines.reduce((sum, line) => sum + (Number(line.price) || 0) * (Math.max(1, Number(line.qty) || 1)), 0)
+  const setLine = (key, field, value) => setLines((list) => list.map((line) => {
+    if (line.key !== key) return line
+    const next = { ...line, [field]: value }
+    // Start Polaroids at the minimum order so the website price shows straight away.
+    if (field === 'type' && value === 'polaroids' && Number(line.qty) <= 1) next.qty = String(Math.max(1, Number(polaroidProducts[0]?.minQuantity) || 9))
+    return next
+  }))
+  // The catalog product (with its unit price and offer packs) behind an offer-priced line.
+  const offerProduct = (line) => {
+    if (line.type === 'polaroids') {
+      const item = polaroidProducts.find((row) => row.id === line.productId) ?? polaroidProducts[0]
+      return item ? { id: item.id, name: item.title || item.name || 'Polaroids', unitPrice: Number(item.unitPrice) || 0, minQuantity: Number(item.minQuantity) || 0, packs: validPacks(item) } : null
+    }
+    if (line.type === 'photo-strip') {
+      const item = catalog.find((row) => row.id === 'photo-strip')
+      return item && Number(item.unitPrice) > 0 ? { id: item.id, name: item.name || 'Photo Strip', unitPrice: Number(item.unitPrice), minQuantity: 0, packs: validPacks(item) } : null
+    }
+    return null
+  }
+  // Line price: website offer price unless the team typed a custom per-piece price.
+  const linePrice = (line) => {
+    const qty = Math.max(1, Math.floor(Number(line.qty) || 1))
+    const product = OFFER_TYPES.includes(line.type) ? offerProduct(line) : null
+    const custom = line.price !== '' && Number(line.price) >= 0
+    if (product && !custom) {
+      const pricing = polaroidPricing(product, qty)
+      return { qty, product, pricing, auto: true, total: pricing.total }
+    }
+    return { qty, product, pricing: null, auto: false, total: (Number(line.price) || 0) * qty }
+  }
+  const subtotal = lines.reduce((sum, line) => sum + linePrice(line).total, 0)
   const defaultCharge = deliveryFee(customer.area, settings)
   const deliveryCharge = charge === '' ? Number(defaultCharge) || 0 : Math.max(0, Number(charge) || 0)
   const total = subtotal + deliveryCharge
@@ -54,8 +94,10 @@ export default function AddOrderPage() {
       setShots((list) => [...list, { key, name: file.name, dataUrl: '', pending: true }])
       try {
         const dataUrl = await compressImage(file, 2000, 0.9)
+        if (!mountedRef.current) return
         setShots((list) => list.map((shot) => shot.key === key ? { ...shot, dataUrl, pending: false } : shot))
       } catch {
+        if (!mountedRef.current) return
         setShots((list) => list.filter((shot) => shot.key !== key))
         setError(`Could not read ${file.name}.`)
       }
@@ -63,33 +105,42 @@ export default function AddOrderPage() {
   }
 
   const save = async () => {
+    if (busyRef.current) return
     setError('')
     if (!customer.name.trim()) return setError('Enter the customer name.')
     if (!validBangladeshPhone(customer.phone)) return setError('Enter a valid phone / WhatsApp number (01XXXXXXXXX).')
     if (!customer.address.trim()) return setError('Enter the delivery address.')
-    const filled = lines.filter((line) => line.name.trim() || line.details.trim() || line.price)
+    const filled = lines.filter((line) => line.name.trim() || line.details.trim() || line.price || OFFER_TYPES.includes(line.type))
     if (!filled.length) return setError('Add at least one product.')
-    if (filled.some((line) => !(Number(line.price) > 0))) return setError('Enter a price for every product.')
+    if (filled.some((line) => !(linePrice(line).total > 0))) return setError('Enter a price for every product.')
     if (shots.some((shot) => shot.pending)) return setError('Wait for the screenshots to finish loading.')
+    busyRef.current = true
     setBusy(true)
     try {
       const screenshots = []
       for (const shot of shots) screenshots.push(await uploadCatalogImage(shot.dataUrl))
       const items = filled.map((line) => {
         const type = PRODUCT_TYPES.find((row) => row.id === line.type) ?? PRODUCT_TYPES.at(-1)
-        const qty = Math.max(1, Math.floor(Number(line.qty) || 1))
+        const priced = linePrice(line)
+        const qty = priced.qty
+        if (OFFER_TYPES.includes(line.type)) {
+          // Same shape as website orders: the whole pack is one line (qty 1, price = total), pieces in the label.
+          const rate = priced.auto
+            ? (priced.pricing.applied ? `offer: ${priced.pricing.applied.pieces}+ pieces` : `৳${priced.product.unitPrice} each`)
+            : `৳${Number(line.price) || 0} each (custom price)`
+          const label = [`${qty} piece${qty === 1 ? '' : 's'} · ${rate}`, line.details.trim()].filter(Boolean).join(' · ')
+          return { ...type.line, ...(line.type === 'polaroids' && priced.product ? { productId: priced.product.id } : {}), name: line.name.trim() || priced.product?.name || type.label, optionLabel: label, pieces: qty, qty: 1, price: priced.total }
+        }
         return { ...type.line, name: line.name.trim() || type.label, optionLabel: line.details.trim(), qty, price: Number(line.price) }
       })
       const isMagazine = (item) => item.kind === 'magazine'
       const magazineTotal = items.filter(isMagazine).reduce((sum, item) => sum + item.price * item.qty, 0)
       const otherTotal = items.filter((item) => !isMagazine(item)).reduce((sum, item) => sum + item.price * item.qty, 0)
-      const today = dhakaToday()
-      const id = `PB-${today.slice(2).replaceAll('-', '')}-${crypto.randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase()}`
       const phone = customer.phone.trim()
       const area = customer.area
       const date = customer.date
       const order = {
-        id, createdAt: new Date().toISOString(), status: 'New', source: `Admin entry · ${channel}`, orderType: 'admin-entry',
+        createdAt: new Date().toISOString(), status: 'New', source: `Admin entry · ${channel}`, orderType: 'admin-entry',
         customer: {
           name: customer.name.trim(), phone, whatsapp: phone, instagram: customer.instagram.trim() ? `@${customer.instagram.trim().replace(/^@+/, '')}` : '',
           address: [customer.address.trim(), customer.city.trim()].filter(Boolean).join(', '), recipient: customer.name.trim(), deliveryPhone: phone,
@@ -101,11 +152,14 @@ export default function AddOrderPage() {
         deliveryCharge, rushCharge: 0, total: subtotal + deliveryCharge,
         ...(screenshots.length ? { screenshots } : {}),
       }
-      await ordersApi.save(order)
-      navigate(`/admin/orders/${id}`)
+      const saved = await ordersApi.createManual(order)
+      navigate(`/admin/orders/${saved.id}`)
     } catch (caught) {
-      setError(caught?.message || 'Could not save the order. Try again.')
-      setBusy(false)
+      busyRef.current = false
+      if (mountedRef.current) {
+        setError(caught?.message || 'Could not save the order. Try again.')
+        setBusy(false)
+      }
     }
   }
 
@@ -126,23 +180,36 @@ export default function AddOrderPage() {
             <div className="sm:col-span-2"><Field label="Delivery address" required><textarea rows="2" className={inputClass} value={customer.address} onChange={setC('address')} /></Field></div>
             <Field label="City / district (optional)"><input className={inputClass} value={customer.city} onChange={setC('city')} /></Field>
             <Field label="Delivery area" required><select className={inputClass} value={customer.area} onChange={setC('area')}><option value="inside">Inside Dhaka</option><option value="outside">Outside Dhaka</option></select></Field>
-            <Field label="Needed by (optional)" hint="Used for urgent / overdue marking."><input type="date" className={inputClass} value={customer.date} onChange={setC('date')} /></Field>
+            <Field label="Needed by (optional)" hint="Used for urgent / overdue marking."><input type="date" className={`${inputClass} block min-h-[44px] min-w-0 appearance-none`} value={customer.date} onChange={setC('date')} /></Field>
             <div className="sm:col-span-2"><Field label="Note (optional)"><textarea rows="2" className={inputClass} value={customer.note} onChange={setC('note')} /></Field></div>
           </div>
         </section>
 
         <section className="rounded-2xl border border-sand bg-white p-5">
           <h2 className="mb-4 font-semibold">Products</h2>
-          <div className="space-y-4">{lines.map((line, index) => <div key={line.key} className="rounded-xl border border-sand bg-[#FFFEFC] p-4">
+          <div className="space-y-4">{lines.map((line, index) => { const priced = linePrice(line); const isOffer = OFFER_TYPES.includes(line.type); return <div key={line.key} className="rounded-xl border border-sand bg-[#FFFEFC] p-4">
             <div className="mb-3 flex items-center justify-between"><p className="text-sm font-semibold">Product #{index + 1}</p>{lines.length > 1 && <button type="button" aria-label="Remove product" onClick={() => setLines((list) => list.filter((row) => row.key !== line.key))} className="grid size-8 place-items-center rounded-full text-red-600 hover:bg-red-50"><Trash2 size={15} /></button>}</div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Product type"><select className={inputClass} value={line.type} onChange={(event) => setLine(line.key, 'type', event.target.value)}>{PRODUCT_TYPES.map((type) => <option key={type.id} value={type.id}>{type.label}</option>)}</select></Field>
               <Field label="Product name (optional)"><input className={inputClass} value={line.name} onChange={(event) => setLine(line.key, 'name', event.target.value)} placeholder="e.g. A4 Birthday Magazine" /></Field>
               <div className="sm:col-span-2"><Field label="Details (size, names, design…)"><textarea rows="2" className={inputClass} value={line.details} onChange={(event) => setLine(line.key, 'details', event.target.value)} /></Field></div>
-              <Field label="Quantity"><input type="number" min="1" className={inputClass} value={line.qty} onChange={(event) => setLine(line.key, 'qty', event.target.value)} /></Field>
-              <Field label="Price each (৳)" required><input type="number" min="0" className={inputClass} value={line.price} onChange={(event) => setLine(line.key, 'price', event.target.value)} /></Field>
+              {line.type === 'polaroids' && polaroidProducts.length > 1 && <div className="sm:col-span-2"><Field label="Polaroid type"><select className={inputClass} value={priced.product?.id || ''} onChange={(event) => setLine(line.key, 'productId', event.target.value)}>{polaroidProducts.map((item) => <option key={item.id} value={item.id}>{item.title || item.name} · ৳{item.unitPrice} each</option>)}</select></Field></div>}
+              <Field label={isOffer ? 'Pieces' : 'Quantity'}><input type="number" min="1" className={inputClass} value={line.qty} onChange={(event) => setLine(line.key, 'qty', event.target.value)} /></Field>
+              {isOffer && priced.product
+                ? <Field label="Custom price each (৳)" hint="Leave empty to use the website price and offers."><input type="number" min="0" className={inputClass} value={line.price} placeholder={String(priced.product.unitPrice)} onChange={(event) => setLine(line.key, 'price', event.target.value)} /></Field>
+                : <Field label="Price each (৳)" required><input type="number" min="0" className={inputClass} value={line.price} onChange={(event) => setLine(line.key, 'price', event.target.value)} /></Field>}
             </div>
-          </div>)}</div>
+            {isOffer && priced.product && <div className="mt-3 rounded-xl bg-cream p-3 text-sm">
+              {priced.auto ? <>
+                <div className="flex flex-wrap items-baseline justify-between gap-2"><span>{priced.qty} pieces · website price</span><strong className="text-brand">{formatPrice(priced.total)}</strong></div>
+                {priced.pricing.applied
+                  ? <p className="mt-1 text-xs text-green-700">Offer applied: {priced.pricing.applied.pieces}+ pieces{priced.pricing.saving > 0 ? ` · saves ${formatPrice(priced.pricing.saving)} (regular ${formatPrice(priced.pricing.regular)})` : ''}</p>
+                  : <p className="mt-1 text-xs text-ink/60">৳{priced.product.unitPrice} each · no offer at this quantity</p>}
+              </> : <div className="flex flex-wrap items-baseline justify-between gap-2"><span>Custom price · {priced.qty} × ৳{Number(line.price) || 0}</span><strong className="text-brand">{formatPrice(priced.total)}</strong></div>}
+              {priced.product.packs.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{priced.product.packs.map((pack) => <button key={pack.id} type="button" onClick={() => setLine(line.key, 'qty', String(pack.pieces))} className={`rounded-full border px-2.5 py-1 text-[11px] font-medium ${priced.pricing?.applied?.id === pack.id ? 'border-brand bg-brand text-white' : 'border-brand/25 bg-white text-brand hover:bg-[#FFFAF8]'}`}>{pack.pieces} pcs · {formatPrice(pack.price)}{pack.tag ? ` · ${pack.tag}` : ''}</button>)}</div>}
+              {priced.product.minQuantity > 0 && priced.qty < priced.product.minQuantity && <p className="mt-2 text-xs text-amber-700">Website minimum is {priced.product.minQuantity} pieces.</p>}
+            </div>}
+          </div> })}</div>
           <button type="button" onClick={() => setLines((list) => [...list, newLine()])} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand/25 px-4 text-sm font-semibold text-brand hover:bg-cream"><Plus size={16} /> Add another product</button>
         </section>
 
@@ -154,7 +221,7 @@ export default function AddOrderPage() {
               {shot.dataUrl ? <img src={shot.dataUrl} alt={shot.name} className="size-full object-cover" /> : <span className="grid size-full place-items-center"><LoaderCircle className="animate-spin text-brand" size={18} /></span>}
               <button type="button" aria-label={`Remove ${shot.name}`} onClick={() => setShots((list) => list.filter((row) => row.key !== shot.key))} className="absolute right-1 top-1 grid size-7 place-items-center rounded-full bg-white/95 shadow"><Trash2 size={13} /></button>
             </div>)}
-            <label className="grid size-24 cursor-pointer place-items-center rounded-xl border border-dashed border-brand/35 bg-[#FFFAF8] text-brand hover:bg-cream"><span className="grid justify-items-center gap-1"><ImagePlus size={20} /><span className="text-[11px] font-semibold">Add screenshot</span></span><input type="file" accept="image/*" multiple className="sr-only" onChange={addShots} /></label>
+            <label className="grid size-24 cursor-pointer place-items-center rounded-xl border border-dashed border-brand/35 bg-[#FFFAF8] text-brand hover:bg-cream"><span className="grid justify-items-center gap-1"><ImagePlus size={20} /><span className="text-[11px] font-semibold">Add screenshot</span></span><input type="file" accept="image/*,.heic,.heif" multiple className="sr-only" onChange={addShots} /></label>
           </div>
         </section>
       </div>

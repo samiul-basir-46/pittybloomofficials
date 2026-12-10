@@ -11,6 +11,7 @@ import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
 import { buildOrder } from '../../shared/utils/orders'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
+import OrderConfirmationNotes from '../../shared/ui/OrderConfirmationNotes'
 import { formatPrice } from '../../shared/utils/format'
 import { deliveryFee, orderImageType } from '../../shared/utils/manualOrderRules'
 import { inputClass } from '../../admin/classes'
@@ -133,11 +134,11 @@ export default function PolaroidsOrderPage() {
 
   return <div className="min-h-screen bg-cream pb-16 pt-6 sm:pt-10">
     <Container>
-      {placedOrder ? <section className="mx-auto mt-12 max-w-xl rounded-3xl border border-sand bg-white p-8 text-center shadow-sm">
+      {placedOrder ? <section className="mx-auto mt-12 max-w-xl rounded-3xl border border-sand bg-white p-6 text-center shadow-sm sm:p-8">
         <CheckCircle2 className="mx-auto text-green-600" size={44} />
-        <h1 className="mt-4 font-serif text-3xl">Your Polaroid order is confirmed</h1>
-        <p className="mt-2 text-sm text-ink/60">Order ID: <strong className="text-ink">{placedOrder.id}</strong>. We’ll contact you to confirm delivery and payment.</p>
-        
+        <h1 className="mt-4 font-serif text-3xl">Your Polaroid order has been placed</h1>
+        <p className="mt-2 text-sm text-ink/60">Order ID: <strong className="text-ink">{placedOrder.id}</strong></p>
+        <OrderConfirmationNotes order={placedOrder} total={placedOrder.total} showAdvance={false} showDraftNotice={false} className="mt-5" />
         <InvoiceButton order={placedOrder} className="mt-6 justify-center" />
         <Button className="mt-6" onClick={() => navigate('/account')}>View my orders</Button>
       </section> : <>
@@ -146,7 +147,7 @@ export default function PolaroidsOrderPage() {
           <section className="min-w-0 max-w-full space-y-6 rounded-2xl border border-sand bg-white p-4 shadow-sm sm:p-7">
             <div>
               <div className="flex min-w-0 flex-col items-start justify-between gap-3 sm:flex-row sm:items-center"><div className="min-w-0"><h2 className="font-serif text-2xl">Photos for printing</h2><p className="mt-1 text-sm text-ink/60">Upload exactly one photo for each Polaroid. Minimum order is {minimumQty} pieces.</p></div><div className="flex shrink-0 items-center gap-2"><span className="text-sm font-medium">Pieces</span><QtyStepper value={Math.max(qty, minimumQty)} min={minimumQty} max={9999} onChange={setQty} editable /></div></div>
-              <input ref={inputRef} type="file" accept="image/*" multiple className="sr-only" onChange={addPhotos} />
+              <input ref={inputRef} type="file" accept="image/*,.heic,.heif" multiple className="sr-only" onChange={addPhotos} />
               {photos.length > 0 && <div className="mt-4 flex w-full min-w-0 gap-2.5 overflow-x-auto pb-2">
                 {photos.map((photo) => <div key={photo.id} className="relative w-24 shrink-0 overflow-hidden rounded-lg border border-sand bg-cream sm:w-28">
                   {photo.url && <img src={photo.url} alt={photo.name} className="aspect-square w-full object-cover" />}
@@ -157,7 +158,7 @@ export default function PolaroidsOrderPage() {
               <button type="button" onClick={() => inputRef.current?.click()} className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand/30 bg-cream px-4 text-sm font-semibold text-brand hover:border-brand"><ImagePlus size={18} /> {photos.length ? 'Add more photos' : 'Upload photos'}</button>
               <p className="mt-2 text-xs text-ink/50">Selected: {photos.length} / {qty} photos. Each image can be up to 100 MB.</p>
             </div>
-            {!itemId && <div className="border-t border-sand pt-6"><h2 className="font-serif text-2xl">Reference picture <span className="font-sans text-sm font-normal text-ink/50">(optional)</span></h2><p className="mt-1 text-sm text-ink/60">Add a sample style or design reference.</p><input ref={referenceInputRef} type="file" accept="image/*" className="sr-only" onChange={addReference} />{reference ? <div className="mt-3 flex items-center gap-3 rounded-xl border border-sand bg-cream p-3">{reference.url && <img src={reference.url} alt="Polaroid reference" className="size-16 rounded-lg object-cover" />}<span className="min-w-0 flex-1 truncate text-sm">{reference.name}</span><button type="button" onClick={() => { photoStore.remove(referenceKey.current, reference.id); setReference(null) }} className="text-sm text-red-600">Remove</button></div> : <button type="button" onClick={() => referenceInputRef.current?.click()} className="mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand/30 bg-cream px-4 text-sm font-semibold text-brand hover:border-brand"><ImagePlus size={18} /> Upload reference picture</button>}</div>}
+            {!itemId && <div className="border-t border-sand pt-6"><h2 className="font-serif text-2xl">Reference picture <span className="font-sans text-sm font-normal text-ink/50">(optional)</span></h2><p className="mt-1 text-sm text-ink/60">Add a sample style or design reference.</p><input ref={referenceInputRef} type="file" accept="image/*,.heic,.heif" className="sr-only" onChange={addReference} />{reference ? <div className="mt-3 flex items-center gap-3 rounded-xl border border-sand bg-cream p-3">{reference.url && <img src={reference.url} alt="Polaroid reference" className="size-16 rounded-lg object-cover" />}<span className="min-w-0 flex-1 truncate text-sm">{reference.name}</span><button type="button" onClick={() => { photoStore.remove(referenceKey.current, reference.id); setReference(null) }} className="text-sm text-red-600">Remove</button></div> : <button type="button" onClick={() => referenceInputRef.current?.click()} className="mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand/30 bg-cream px-4 text-sm font-semibold text-brand hover:border-brand"><ImagePlus size={18} /> Upload reference picture</button>}</div>}
             {!cartMode && <div className="border-t border-sand pt-6"><h2 className="font-serif text-2xl">Delivery information</h2><p className="mb-4 mt-1 text-sm text-ink/60">We’ll contact you to confirm delivery.</p><div className="space-y-3">
               <input className={inputClass} placeholder="Full name" autoComplete="name" required value={customer.name} onChange={setCustomerField('name')} />
               <input className={inputClass} type="tel" placeholder="WhatsApp / phone number" autoComplete="tel" required value={customer.phone} onChange={setCustomerField('phone')} />

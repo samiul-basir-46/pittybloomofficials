@@ -22,7 +22,7 @@ export default function MoreProducts({ items }) {
   const { settings } = useSettings()
 
   return (
-    <section className="bg-cream py-14 sm:py-20">
+    <section id="more-products" className="scroll-mt-6 bg-cream py-14 sm:py-20">
       <Container>
         <h2 className="text-center font-serif text-4xl sm:text-5xl">{settings.moreProductsTitle}</h2>
         <p className="mt-4 text-center text-sm uppercase tracking-wide text-ink/60">{settings.subtitle}</p>

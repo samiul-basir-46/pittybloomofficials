@@ -1,4 +1,3 @@
-import { Link } from 'react-router-dom'
 import { ArrowRight } from 'lucide-react'
 import Container from '../../../shared/ui/Container'
 import Button from '../../../shared/ui/Button'
@@ -21,7 +20,7 @@ export default function Hero() {
             <br />
             {settings.quote[1]}”
           </p>
-          <Button as={Link} to={settings.ctaLink} variant="light" className="gap-2 shadow-lg">
+          <Button type="button" onClick={() => document.getElementById('more-products')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} variant="light" className="gap-2 shadow-lg">
             {settings.ctaLabel} <ArrowRight size={18} />
           </Button>
         </Container>

@@ -1,7 +1,13 @@
 import { adminAuth } from './firebaseClient'
 
 const MEDIA_API = import.meta.env.VITE_MEDIA_API_URL?.replace(/\/$/, '')
-const newImageId = () => crypto.randomUUID().replaceAll('-', '')
+const newImageId = () => {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID().replaceAll('-', '')
+  if (globalThis.crypto?.getRandomValues) {
+    return Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+  }
+  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`.slice(0, 32)
+}
 
 export async function uploadCatalogImage(dataUrl) {
   if (!MEDIA_API) throw new Error('Cloudflare image storage is not configured.')

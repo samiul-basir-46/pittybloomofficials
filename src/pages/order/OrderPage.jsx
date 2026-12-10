@@ -13,7 +13,7 @@ import { polaroidPricing, validPacks } from '../polaroids/packs'
 import { STEPS } from './data'
 import { sizesForMagazine } from '../magazine-detail/data'
 import { buildCopies, defaultSizeFor, getFormats, sizesFor, withFields } from './lib/copies'
-import { calcTotals, orderingDay } from './lib/pricing'
+import { calcTotals } from './lib/pricing'
 import { emptyContact, freshDraft, orderDraft } from './lib/orderDraft'
 import { photoStore } from './lib/photoStore'
 import { newDraftId, savedDrafts } from './lib/savedDrafts'
@@ -82,16 +82,19 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
   const initialSizeId = params.get('size')
   const formats = useMemo(() => getFormats(settings), [settings])
   const topRef = useRef(null)
+  const focusTimer = useRef(null)
   const submitting = useRef(false)
   const [uploadProgress, setUploadProgress] = useState('')
   const submissionKey = useRef(null)
+
+  useEffect(() => () => clearTimeout(focusTimer.current), [])
 
   const [draft, setDraft] = useState(() => {
     const start = freshDraft(magazine.id, sizes.find((s) => s.id === initialSizeId) ?? sizes.find((s) => s.id === 'a4-8') ?? sizes[0])
     // Resuming from the cart: the saved draft wins, unless this tab already holds a newer copy of that same draft
     // (it is updated on every keystroke, so a refresh of a resumed order keeps what was typed after resuming).
     const mine = orderDraft.get(magazine.id)
-    const resumed = resumeDraft && !(mine && mine.savedId === resumeDraft.id) ? resumeDraft.draft : null
+    const resumed = resumeDraft ? (mine && mine.savedId === resumeDraft.id ? mine : resumeDraft.draft) : null
     const existing = reconcile(resumed ?? (cartItemKey ? start : mine ?? start), { sizes, formats, addons, products, settings })
     return {
       ...existing,
@@ -239,6 +242,7 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
         },
       })
       const firstCopy = copies[0]
+      const draftSubtotal = totals.magazineTotal + totals.addonTotal
       const draftCartItem = {
         kind: 'magazine',
         id: magazine.id,
@@ -246,8 +250,8 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
         image: magazine.image,
         optionId: `draft-${id}`,
         optionLabel: `${copies.length} magazine${copies.length === 1 ? '' : 's'} · order in progress`,
-        price: totals.subtotal,
-        mrp: totals.subtotal,
+        price: draftSubtotal,
+        mrp: draftSubtotal,
         qty: 1,
         meta: {
           draftId: id,
@@ -267,6 +271,8 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
       } else {
         putCartItem(draftCartItem)
       }
+      try { sessionStorage.setItem('pb:just-saved', id) } catch { /* storage unavailable */ }
+      update((d) => ({ ...d, savedId: id }))
       setParams((current) => {
         const next = new URLSearchParams(current)
         next.set('mode', 'cart')
@@ -274,8 +280,6 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
         next.set('cartItemKey', `magazine|${magazine.id}|draft|${id}`)
         return next
       })
-      update((d) => ({ ...d, savedId: id }))
-      try { sessionStorage.setItem('pb:just-saved', id) } catch { /* storage unavailable */ }
       setSaveState('saved')
     } catch (cause) {
       console.error('Save to cart failed', cause)
@@ -318,7 +322,8 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
 
   const focusFirst = (errs) => {
     const first = Object.keys(errs)[0]
-    setTimeout(() => {
+    clearTimeout(focusTimer.current)
+    focusTimer.current = setTimeout(() => {
       const el = document.querySelector(`[data-field="${first}"]`)
       el?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
       el?.querySelector('input,textarea,select,button')?.focus({ preventScroll: true })
@@ -487,7 +492,7 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
 
             <StepView ctx={ctx} />
 
-            <div className="fixed inset-x-0 bottom-0 z-30 border-t border-sand bg-white/95 px-3 py-3 lg:static lg:mt-6 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+            <div className="fixed inset-x-0 bottom-0 z-30 border-t border-sand bg-white/95 px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:static lg:mt-6 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
               <div className="mx-auto flex max-w-[1488px] items-center gap-2 sm:px-2 lg:gap-3 lg:px-0">
                 <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5 max-[460px]:px-3" onClick={back} disabled={busy}>
                   <ArrowLeft size={16} /> Back
@@ -571,7 +576,7 @@ export default function OrderPage() {
 
   return (
     <Wizard
-      key={`${magazine.data.id}-${search.get('cartItemKey') ?? search.get('draft') ?? ''}-${cartMode ? 'cart' : 'order'}`}
+      key={`${magazine.data.id}-${search.get('cartItemKey') ?? search.get('draft') ?? ''}-${resume.data?.id ?? ''}-${cartMode ? 'cart' : 'order'}`}
       magazine={magazine.data}
       sizes={availableSizes}
       addons={addons.data ?? []}

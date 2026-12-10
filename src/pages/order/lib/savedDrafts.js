@@ -19,17 +19,16 @@ export const savedDrafts = {
   list: async () => {
     if (!firebaseConfigured) return [...read()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     const user = auth.currentUser
+    if (!user) return []
     const ref = collection(db, 'drafts')
     // Preserve and migrate this browser's drafts when a customer is signed in.
-    for (const legacy of user ? read() : []) {
+    for (const legacy of read()) {
       const draftRef = doc(db, 'drafts', legacy.id)
       const old = await getDoc(draftRef)
       if (!old.exists()) await setDoc(draftRef, { ...legacy, ownerUid: user.uid, status: 'draft' })
     }
-    if (user && read().length) write([])
-    const snapshot = await getDocs(user
-      ? query(ref, where('ownerUid', '==', user.uid), orderBy('updatedAt', 'desc'))
-      : query(ref, orderBy('updatedAt', 'desc')))
+    if (read().length) write([])
+    const snapshot = await getDocs(query(ref, where('ownerUid', '==', user.uid), orderBy('updatedAt', 'desc')))
     return snapshot.docs.map((d) => d.data())
   },
   get: async (id) => {

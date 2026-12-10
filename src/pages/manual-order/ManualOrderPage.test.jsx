@@ -3,17 +3,18 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import ManualOrderPage from './ManualOrderPage'
-import { getFrameDesigns } from '../../shared/services/contentService'
+import { getActiveAddons, getFrameDesigns, getProducts } from '../../shared/services/contentService'
 
 vi.mock('../../shared/services/contentService', () => ({
   getFrameDesigns: vi.fn(async () => []),
   getManualOrderCatalog: async () => ({}),
-  getActiveAddons: async () => [],
+  getActiveAddons: vi.fn(async () => []),
   getPolaroidProducts: async () => [{ id: 'polaroids', title: 'Polaroids', name: 'Polaroids', unitPrice: 8, minQuantity: 9, packs: [], status: 'Available' }],
   getMiniMagazines: async () => [],
   getSongBooks: async () => [{ id: 'song-1', title: 'Song Book', price12: 849, price16: 1049, status: 'Available' }],
   getGiftCards: async () => [{ id: 'gift-card', title: 'Gift Card', priceA4: 499, priceA3: 799, status: 'Available' }],
-  getProducts: async () => [{ id: 'frame', name: 'Frame', options: 'Small (6×8 in) | 699\nMedium (8×10 in) | 999\nLarge (12×16 in) | 1499' }],
+  getWishCards: async () => [],
+  getProducts: vi.fn(async () => [{ id: 'frame', name: 'Frame', options: 'Small (6×8 in) | 699\nMedium (8×10 in) | 999\nLarge (12×16 in) | 1499' }]),
   getSizes: async () => [
     { id: 'a4-4', format: 'A4', pages: 4, price: 299 },
     { id: 'a4-8', format: 'A4', pages: 8, price: 549 },
@@ -57,8 +58,9 @@ describe('guest manual order journey', () => {
     expect(design(2, 'Small minimal')).toHaveAttribute('aria-checked', 'true')
 
     await user.selectOptions(screen.getByLabelText('Frame size for Frame #1'), 'Large (12×16 in)')
-    expect(screen.getAllByText('No designs are currently available for this size.')).toHaveLength(1)
-    expect(screen.queryByText(/Own design reference/)).not.toBeInTheDocument()
+    expect(within(screen.getByRole('radiogroup', { name: 'Design for Frame #1' })).getAllByRole('radio')).toHaveLength(1)
+    expect(design(1, /use my own design/i)).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Medium blue' })).not.toBeInTheDocument()
   })
 
   it('submits a Polaroid, custom magazine, and Song Book without signing in', async () => {
@@ -129,5 +131,42 @@ describe('guest manual order journey', () => {
     expect(savedPayloads[0].delivery).toMatchObject({ recipient: 'Rafi', area: 'inside' })
     expect(savedPayloads[0].items[1].photos).toHaveLength(2)
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/guest-orders$/), expect.any(Object)))
+  })
+
+  it('includes extra catalog add-ons in Step 0 selection, subtotal, and Step 4 review', async () => {
+    vi.mocked(getActiveAddons).mockResolvedValue([{ id: 'sticker', name: 'Sticker Pack', status: 'Active' }])
+    vi.mocked(getProducts).mockResolvedValue([
+      { id: 'frame', name: 'Frame', options: 'Small (6×8 in) | 699' },
+      { id: 'sticker', name: 'Sticker Pack', options: 'Pack of 10 | 150', status: 'Available' },
+    ])
+    URL.createObjectURL = vi.fn(() => 'blob:addon-preview')
+    URL.revokeObjectURL = vi.fn()
+    const user = userEvent.setup()
+    const { container } = render(<MemoryRouter><ManualOrderPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: /Sticker Pack/i }))
+    await user.click(screen.getByRole('button', { name: /Continue to product details/i }))
+    expect(screen.getAllByText('৳150').length).toBeGreaterThan(0)
+
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'sticker.jpg', { type: 'image/jpeg' })
+    fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [file] } })
+
+    await user.click(screen.getAllByRole('button', { name: /Continue to delivery/i })[0])
+    await user.type(screen.getByLabelText(/Recipient's full name/i), 'Rina')
+    await user.type(screen.getByLabelText(/Recipient's phone number/i), '01812345678')
+    await user.type(screen.getByLabelText(/Full delivery address/i), 'House 9')
+    await user.type(screen.getByLabelText(/City or district/i), 'Dhaka')
+    await user.selectOptions(screen.getByLabelText(/Delivery area/i), 'inside')
+    const availableDate = container.querySelector('button[aria-label^="Select "]:not([disabled])')
+    await user.click(availableDate)
+    await user.click(screen.getAllByRole('button', { name: /Continue to your information/i })[0])
+    await user.type(screen.getByLabelText(/Your name/), 'Rina')
+    await user.type(screen.getByLabelText(/Your Instagram username/i), 'rina.bd')
+    await user.type(screen.getByLabelText(/Your WhatsApp number/i), '01712345678')
+    await user.click(screen.getAllByRole('button', { name: /Review order/i }).at(-1))
+
+    expect(await screen.findByRole('heading', { name: /Review your order/i })).toBeInTheDocument()
+    expect(screen.getByText('Sticker Pack')).toBeInTheDocument()
+    expect(screen.getByText('Pack of 10')).toBeInTheDocument()
   })
 })

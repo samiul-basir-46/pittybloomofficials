@@ -8,7 +8,10 @@ import { getActiveAddons, getFrameDesigns, getGiftCards, getWishCards, getManual
 import { parseOptions } from '../../shared/utils/options'
 import { formatPrice } from '../../shared/utils/format'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
+import OrderConfirmationNotes from '../../shared/ui/OrderConfirmationNotes'
+import AdvancePaymentChoiceCard from '../../shared/ui/AdvancePaymentChoiceCard'
 import { hasMagazineItem } from '../../shared/utils/orderCategory'
+import { requiredAdvanceFor } from '../../shared/utils/advancePayment'
 import { photoVault } from './photoVault'
 import { deliveryFee, detectOrderImageType, dhakaToday, expeditedSurcharge, minimumDeliveryDate, orderImageType, validBangladeshPhone, validUpload } from '../../shared/utils/manualOrderRules'
 import { inputClass } from '../../admin/classes'
@@ -44,7 +47,14 @@ const makeItem = (type) => ({ key: newId(), type, quantity: 1, optionId: '', des
 const field = (label, value, onChange, { type = 'text', required = false, placeholder = '', error = '', className = '' } = {}) => (
   <label className={`block ${className}`}>
     <span className="mb-1.5 block text-sm font-medium text-ink">{label}{required && <span className="text-brand"> *</span>}</span>
-    <input type={type} required={required} value={value ?? ''} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} className={inputClass} />
+    <input
+      type={type}
+      required={required}
+      value={value ?? ''}
+      placeholder={placeholder}
+      onChange={(event) => onChange(event.target.value)}
+      className={type === 'date' ? `${inputClass} block min-h-[44px] min-w-0 appearance-none` : inputClass}
+    />
     {error && <span className="mt-1 block text-xs text-red-700">{error}</span>}
   </label>
 )
@@ -53,12 +63,31 @@ const canRead = async (file) => { const head = file.slice(0, 16); if (typeof hea
 
 function UploadPicker({ title, files = [], onChange, multiple = true, max = Infinity, help = '', error = '', frontId, backId, onCoverChange }) {
   const [uploadError, setUploadError] = useState('')
+  const urlCacheRef = useRef(new Map())
   const [previews, setPreviews] = useState([])
   useEffect(() => {
-    const next = files.map((entry) => ({ ...entry, url: URL.createObjectURL(new Blob([entry.file], { type: entry.type || orderImageType(entry.file) })) }))
+    const cache = urlCacheRef.current
+    const activeIds = new Set(files.map((entry) => entry.id))
+    for (const [id, url] of cache.entries()) {
+      if (!activeIds.has(id)) {
+        URL.revokeObjectURL?.(url)
+        cache.delete(id)
+      }
+    }
+    const next = files.map((entry) => {
+      let url = cache.get(entry.id)
+      if (!url) {
+        url = URL.createObjectURL(new Blob([entry.file], { type: entry.type || orderImageType(entry.file) }))
+        cache.set(entry.id, url)
+      }
+      return { ...entry, url }
+    })
     setPreviews(next)
-    return () => next.forEach((preview) => URL.revokeObjectURL(preview.url))
   }, [files])
+  useEffect(() => () => {
+    for (const url of urlCacheRef.current.values()) URL.revokeObjectURL?.(url)
+    urlCacheRef.current.clear()
+  }, [])
   const acceptFiles = async (incoming) => {
     // A phone hands over a live pointer to the gallery file. If the gallery, Google Photos or the camera app touches the
     // file afterwards, the browser refuses to preview or upload it. So every photo is saved straight away into the
@@ -70,7 +99,7 @@ function UploadPicker({ title, files = [], onChange, multiple = true, max = Infi
     for (const original of Array.from(incoming || [])) {
       if (fresh.length >= room) break
       const type = await detectOrderImageType(original).catch(() => '')
-      if (!validUpload(original) || !type) { invalid = true; continue }
+      if (!validUpload(original, 100 * 1024 * 1024, type) || !type) { invalid = true; continue }
       const id = newId()
       try {
         let file
@@ -225,10 +254,6 @@ function ItemHeader({ title, onRemove, removable = true }) {
   return <div className="mb-5 flex items-center justify-between gap-3"><h3 className="font-semibold">{title}</h3>{removable && <button type="button" onClick={onRemove} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-ink/55 hover:bg-red-50 hover:text-red-700"><Trash2 size={14} /> Remove</button>}</div>
 }
 
-function ProductThumbnail({ Icon, tint }) {
-  return <div className={`grid size-10 shrink-0 place-items-center rounded-xl sm:size-12 sm:rounded-2xl ${tint} text-brand`}><Icon size={20} strokeWidth={1.8} /></div>
-}
-
 function priceLabel(value) { return Number.isFinite(value) && value > 0 ? formatPrice(value) : 'Price not set' }
 
 const ProductChoiceCard = memo(function ProductChoiceCard({ id, title, description, Icon, tint, active, startingPrice, image }) {
@@ -350,6 +375,16 @@ export default function ManualOrderPage() {
     ...(selected.wishCards ? wishCards.map((item) => { const gift = wishProducts.find((row) => row.id === item.productId) ?? wishProducts[0]; return { ...item, type: 'wish-card', qty: 1, quantity: 1, price: giftCardPrice(gift, item.sizeId), product: gift } }) : []),
     // One line per Photo Strip setup; the combined offer price is shared out by quantity so the lines add up to the total.
     ...(selected.photoStrip ? (() => { let allocated = 0; return photoStrips.map((item, index) => { const quantity = Number(item.quantity) || 1; const lineTotal = index === photoStrips.length - 1 ? pricedPhotoStrip.total - allocated : Math.floor(pricedPhotoStrip.total * quantity / (photoStripQuantity || 1)); allocated += lineTotal; return { ...item, type: 'photo-strip', qty: 1, quantity, price: lineTotal, lineTotal, design: item.designId === 'custom' ? { id: 'custom', name: 'My own design' } : photoStripDesigns.find((design) => design.id === item.designId) } }) })() : []),
+    ...catalogAddons
+      .filter((item) => selected[`addon-${item.productId}`])
+      .map((item) => {
+        const addon = extraAddonCatalog.find((row) => row.id === item.productId)
+        const options = parseOptions(addon?.product?.options)
+        const option = options.find((row) => row.id === item.optionId) ?? options[0]
+        const unitPrice = Number(option?.price ?? addon?.product?.unitPrice) || 0
+        const quantity = Math.max(1, Number(item.quantity) || 1)
+        return { ...item, type: 'catalog-addon', addon, option, qty: quantity, quantity, price: unitPrice, lineTotal: unitPrice * quantity }
+      }),
   ]
   const productSubtotal = items.reduce((sum, item) => sum + (Number(item.lineTotal) || (Number(item.price) || 0) * (Number(item.qty ?? item.quantity) || 0)), 0)
   const hasPolaroids = Boolean(selected.polaroids)
@@ -538,7 +573,7 @@ export default function ManualOrderPage() {
     setErrors(next)
     if (Object.keys(next).length) {
       if (step === 1) {
-        const firstError = Object.keys(next).find((key) => /^(polaroid|frame-|mini-|mag-|song-|gift-|wish-|addon-)/.test(key))
+        const firstError = Object.keys(next).find((key) => /^(polaroid|photoStrip-|frame-|mini-|mag-|song-|gift-|wish-|addon-)/.test(key))
         const productId = firstError?.startsWith('frame-') ? 'frames'
           : firstError?.startsWith('mini-') ? 'miniMagazines'
             : firstError?.startsWith('mag-') ? 'magazines'
@@ -631,7 +666,9 @@ export default function ManualOrderPage() {
     return rows.map(({ type, item }) => ({ ...item, type, files: filePayload(item.photos), referenceFile: filePayload(item.reference ? [item.reference] : [])[0] ?? null }))
   }
 
+  const submittingRef = useRef(false)
   const submitOrder = async () => {
+    if (submittingRef.current) return
     const allErrors = { ...productErrors(), ...deliveryErrors(), ...customerErrors() }
     setErrors(allErrors)
     if (Object.keys(allErrors).length) {
@@ -642,6 +679,7 @@ export default function ManualOrderPage() {
     }
     if (!MEDIA_API) { setSubmitError('Photo and order storage is not configured yet. Please contact us on WhatsApp.'); return }
     const photoTotal = items.reduce((count, item) => count + (item.photos?.length ?? 0) + (item.reference ? 1 : 0), 0)
+    submittingRef.current = true
     setSubmitting(true); setSubmitError(''); setProgress('Preparing your order…'); setUploadStatus({ completed: 0, total: photoTotal })
     try {
       const preparedItems = await prepareItems()
@@ -667,32 +705,37 @@ export default function ManualOrderPage() {
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (error) {
       setSubmitError(error.message || 'We could not place your order. Please try again.')
-    } finally { setSubmitting(false); setProgress('') }
+    } finally { submittingRef.current = false; setSubmitting(false); setProgress('') }
   }
 
   if (loading) return <Container className="py-24 text-center text-ink/60">Loading your order options…</Container>
-  if (loadError) return <Container className="py-24 text-center"><p>We could not load product options.</p><button type="button" onClick={() => [productsData.reload(), addonsData.reload(), polaroidCatalogData.reload(), miniCatalogData.reload(), songCatalogData.reload(), giftCatalogData.reload(), sizesData.reload(), settingsData.reload(), manualCatalogData.reload(), designsData.reload()]} className="mt-3 text-brand underline">Try again</button></Container>
+  if (loadError) return <Container className="py-24 text-center"><p>We could not load product options.</p><button type="button" onClick={() => [productsData.reload(), addonsData.reload(), polaroidCatalogData.reload(), miniCatalogData.reload(), songCatalogData.reload(), giftCatalogData.reload(), wishCatalogData.reload(), sizesData.reload(), settingsData.reload(), manualCatalogData.reload(), designsData.reload()]} className="mt-3 text-brand underline">Try again</button></Container>
 
-  const advanceAmount = Math.ceil((Number(success?.total) || 0) * 0.3)
-  if (success) return <Container className="py-12 sm:py-20">
+  if (success) {
+    const needsAdvance = hasMagazineItem(success)
+    const requiredAdvance = requiredAdvanceFor(success)
+    return <Container className="py-12 sm:py-20">
     <div className="mx-auto max-w-2xl rounded-3xl border border-sand bg-white p-6 text-center shadow-lg sm:p-10">
       <span className="mx-auto grid size-16 place-items-center rounded-full bg-green-50 text-green-700"><CheckCircle2 size={34} /></span>
-      <p className="mt-5 text-xs font-semibold uppercase tracking-[.18em] text-brand">Order received</p>
-      <h1 className="mt-2 font-serif text-4xl">Thank you, {success.customer?.name}!</h1>
+      <p className="mt-5 text-xs font-semibold uppercase tracking-[.18em] text-brand">Order placed</p>
+      <h1 className="mt-2 font-serif text-3xl sm:text-4xl">Thank you, {success.customer?.name}!</h1>
       <div className="mt-7 rounded-2xl bg-cream p-5 text-left">
         <div className="flex items-center justify-between gap-4 border-b border-sand pb-3"><span className="text-sm text-ink/60">Order number</span><strong>{success.id}</strong></div>
         <div className="mt-3 flex items-center justify-between gap-4"><span className="text-sm text-ink/60">Total</span><strong className="text-xl text-brand">{formatPrice(success.total)}</strong></div>
+        {needsAdvance && <div className="mt-2 flex items-center justify-between gap-4 text-sm"><span className="text-ink/60">Required 30% advance</span><strong className="text-brand">{formatPrice(requiredAdvance)}</strong></div>}
         <p className="mt-2 text-xs leading-5 text-ink/55">Delivery: {success.delivery} · {success.deliveryInfo?.date}</p>
       </div>
-      {hasMagazineItem(success) && <div className="mt-5 rounded-2xl border border-brand/20 bg-[#FFFAF8] p-5 text-left">
-        <p className="text-sm font-semibold text-brand">After reviewing your design draft</p>
-        <p className="mt-1 text-sm leading-6 text-ink/70">After we share your design draft, please pay <strong>{formatPrice(advanceAmount)}</strong> (30% of your total) to proceed with your order. Our team will send the payment details using the contact information you provided.</p>
-      </div>}
-      <p className="mt-5 text-xs leading-5 text-ink/55">Please keep your order number for reference.</p>
-      <InvoiceButton order={success} className="mt-6 justify-center" />
-      <Link to="/" className="mt-6 inline-flex min-h-11 items-center justify-center rounded-xl border border-sand px-5 text-sm font-medium text-brand transition hover:bg-cream">Visit homepage</Link>
+      <AdvancePaymentChoiceCard order={success} className="mt-5" />
+      <OrderConfirmationNotes order={success} total={success.total} showAdvance={needsAdvance} showDraftNotice className="mt-5" />
+      <p className="mt-5 text-xs leading-5 text-ink/55">Please keep your order number to track your order anytime.</p>
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <Link to={`/track-order?id=${encodeURIComponent(success.id)}`} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:opacity-90">Track your order</Link>
+        <InvoiceButton order={success} className="justify-center" />
+        <Link to="/" className="inline-flex min-h-11 items-center justify-center rounded-xl border border-sand px-5 text-sm font-medium text-brand transition hover:bg-cream">Visit homepage</Link>
+      </div>
     </div>
   </Container>
+  }
 
   const updateList = (setter, key, fieldName, value) => setItemList(setter, key, fieldName, value)
   const galleryErrors = (prefix, item) => ({ photos: errors[`${prefix}-${item.key}-photos`], front: errors[`${prefix}-${item.key}-front`], back: errors[`${prefix}-${item.key}-back`] })
@@ -754,10 +797,10 @@ export default function ManualOrderPage() {
             <div className="rounded-xl bg-cream px-4 py-3 text-sm">{formatPrice(pricedPolaroids.total)} <span className="text-ink/55">· {Number(polaroid.quantity) || 0} prints{pricedPolaroids.saving ? ` · offer saves ${formatPrice(pricedPolaroids.saving)}` : ` × ${formatPrice(polaroidUnitPrice)}`}</span></div>
           </div>
           <div className="mt-6 grid gap-6 lg:grid-cols-2">
-            <UploadPicker title="Photos for your Polaroids" files={polaroid.photos} onChange={(photos) => setPolaroid({ ...polaroid, photos })} max={Math.max(1, Number(polaroid.quantity) || 1)} help={`Add exactly one photo for each Polaroid (${Number(polaroid.quantity) || 0} pieces).`} error={errors.polaroidPhotos} />
-            <UploadPicker title="Polaroid design reference (optional)" files={polaroid.reference ? [polaroid.reference] : []} onChange={(reference) => setPolaroid({ ...polaroid, reference: reference[0] ?? null })} multiple={false} help="A screenshot or sample style you would like us to follow." />
+            <UploadPicker title="Photos for your Polaroids" files={polaroid.photos} onChange={(photos) => setPolaroid((current) => ({ ...current, photos }))} max={Math.max(1, Number(polaroid.quantity) || 1)} help={`Add exactly one photo for each Polaroid (${Number(polaroid.quantity) || 0} pieces).`} error={errors.polaroidPhotos} />
+            <UploadPicker title="Polaroid design reference (optional)" files={polaroid.reference ? [polaroid.reference] : []} onChange={(reference) => setPolaroid((current) => ({ ...current, reference: reference[0] ?? null }))} multiple={false} help="A screenshot or sample style you would like us to follow." />
           </div>
-          <label className="mt-5 block"><span className="mb-1.5 block text-sm font-medium">Print notes (optional)</span><textarea rows="2" value={polaroid.notes || ''} onChange={(event) => setPolaroid({ ...polaroid, notes: event.target.value })} className={inputClass} placeholder="Captions, order of photos, or any special request" /></label>
+          <label className="mt-5 block"><span className="mb-1.5 block text-sm font-medium">Print notes (optional)</span><textarea rows="2" value={polaroid.notes || ''} onChange={(event) => setPolaroid((current) => ({ ...current, notes: event.target.value }))} className={inputClass} placeholder="Captions, order of photos, or any special request" /></label>
         </ProductSectionCard>}
 
         {selected.photoStrip && <ProductSectionCard id="photoStrip" title={photoStripProduct?.name || 'Photo Strip'} subtitle={`${formatPrice(photoStripPrice)} each · set a design and photos for each different strip; increase quantity to repeat one design`} expanded={expandedProduct === 'photoStrip'} onToggle={() => setExpandedProduct((current) => current === 'photoStrip' ? null : 'photoStrip')}>
@@ -851,7 +894,7 @@ export default function ManualOrderPage() {
             return <div key={item.key} className="rounded-2xl border border-sand bg-[#FFFEFC] p-4 sm:p-5">
               <ItemHeader title={`Magazine #${index + 1}`} onRemove={() => removeProductItem(setMagazines, magazines, 'magazines', item.key)} />
               <div className="grid gap-4 sm:grid-cols-3">
-                <label className="block sm:col-span-2"><span className="mb-1.5 block text-sm font-medium">Size and page count</span><select value={item.sizeId} onChange={(event) => updateList(setMagazines, item.key, 'sizeId', event.target.value)} className={inputClass}><option value="">Choose size and pages</option>{a4Sizes.length > 0 && <optgroup label="A4 · 21 Ã— 29.7 cm">{a4Sizes.map((option) => <option key={option.id} value={option.id}>{option.pages} pages · {formatPrice(option.price)}</option>)}</optgroup>}{a5Sizes.length > 0 && <optgroup label="A5 · 14.8 Ã— 21 cm">{a5Sizes.map((option) => <option key={option.id} value={option.id}>{option.pages} pages · {formatPrice(option.price)}</option>)}</optgroup>}</select>{errors[`mag-${item.key}-size`] && <span className="mt-1 block text-xs text-red-700">{errors[`mag-${item.key}-size`]}</span>}</label>
+                <label className="block sm:col-span-2"><span className="mb-1.5 block text-sm font-medium">Size and page count</span><select value={item.sizeId} onChange={(event) => updateList(setMagazines, item.key, 'sizeId', event.target.value)} className={inputClass}><option value="">Choose size and pages</option>{a4Sizes.length > 0 && <optgroup label="A4 · 21 × 29.7 cm">{a4Sizes.map((option) => <option key={option.id} value={option.id}>{option.pages} pages · {formatPrice(option.price)}</option>)}</optgroup>}{a5Sizes.length > 0 && <optgroup label="A5 · 14.8 × 21 cm">{a5Sizes.map((option) => <option key={option.id} value={option.id}>{option.pages} pages · {formatPrice(option.price)}</option>)}</optgroup>}</select>{errors[`mag-${item.key}-size`] && <span className="mt-1 block text-xs text-red-700">{errors[`mag-${item.key}-size`]}</span>}</label>
                 <div className="rounded-xl bg-cream px-4 py-3"><span className="text-xs text-ink/55">Magazine price</span><p className="mt-1 font-semibold text-brand">{formatPrice(size?.price || 0)}</p></div>
               </div>
               <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-sand px-4 py-3"><input type="checkbox" checked={Boolean(item.wrapping)} onChange={(event) => updateList(setMagazines, item.key, 'wrapping', event.target.checked)} className="mt-0.5 size-4 accent-[#563234]" /><span><span className="block text-sm font-medium">Gift wrapping for this magazine</span><span className="mt-0.5 block text-xs text-ink/55">Add magazine wrapping for ৳30</span></span></label>
@@ -963,7 +1006,8 @@ export default function ManualOrderPage() {
             if (item.type === 'gift-card') { title = `${item.product?.title || 'Gift Card'} #${index + 1}`; option = `${sizeById(item.sizeId)?.label || ''} · letter + notes`; unitPrice = Number(item.price) || 0 }
             if (item.type === 'wish-card') { title = `${item.product?.title || 'Wish Card'} #${index + 1}`; option = `${sizeById(item.sizeId)?.label || ''} · picture + notes`; unitPrice = Number(item.price) || 0 }
             if (item.type === 'song-book') { title = `${item.product?.title || 'Song Book'} #${index + 1}`; option = `12 pages · ${item.songName}`; unitPrice = Number(item.product?.price12) || 0 }
-            return <div key={item.key} className="py-4 first:pt-0 last:pb-0"><div className="flex items-start justify-between gap-4"><div className="min-w-0"><p className="font-semibold">{title}</p><p className="mt-1 text-sm text-ink/55">{option}</p>{item.type === 'magazine' && <p className="mt-1 text-xs text-ink/60">{Object.entries(item.custom).filter(([, value]) => value).map(([key, value]) => `${key}: ${value}`).join(' · ')}</p>}{item.type === 'song-book' && <p className="mt-1 line-clamp-2 text-xs text-ink/60">{item.lyrics}</p>}{['photo-strip', 'wish-card'].includes(item.type) && item.notes && <p className="mt-1 text-xs text-ink/60">{item.notes}</p>}<ReviewPhotoGallery photos={item.photos} frontId={item.frontId} backId={item.backId} />{item.reference && <p className="mt-2 text-xs text-ink/55">Design reference: {item.reference.file.name}</p>}</div><p className="shrink-0 font-semibold">{formatPrice(item.lineTotal ?? unitPrice * quantity)}</p></div></div>
+            if (item.type === 'catalog-addon') { title = item.addon?.name || item.addon?.product?.name || 'Add-on'; option = `${item.option?.label || 'Standard'}${quantity > 1 ? ` × ${quantity}` : ''}`; unitPrice = Number(item.price) || 0 }
+            return <div key={item.key} className="py-4 first:pt-0 last:pb-0"><div className="flex items-start justify-between gap-4"><div className="min-w-0"><p className="font-semibold">{title}</p><p className="mt-1 text-sm text-ink/55">{option}</p>{item.type === 'magazine' && <p className="mt-1 text-xs text-ink/60">{Object.entries(item.custom).filter(([, value]) => value).map(([key, value]) => `${key}: ${value}`).join(' · ')}</p>}{item.type === 'song-book' && <p className="mt-1 line-clamp-2 text-xs text-ink/60">{item.lyrics}</p>}{['photo-strip', 'wish-card', 'catalog-addon'].includes(item.type) && item.notes && <p className="mt-1 text-xs text-ink/60">{item.notes}</p>}<ReviewPhotoGallery photos={item.photos} frontId={item.frontId} backId={item.backId} />{item.reference && <p className="mt-2 text-xs text-ink/55">Design reference: {item.reference.file.name}</p>}</div><p className="shrink-0 font-semibold">{formatPrice(item.lineTotal ?? unitPrice * quantity)}</p></div></div>
           })}</div>
         </SectionCard>
         <SectionCard title="Delivery & contact">
@@ -993,7 +1037,7 @@ export default function ManualOrderPage() {
       <h2 id="order-upload-title" className="mt-4 text-center font-serif text-2xl">{uploadStatus.total > uploadStatus.completed ? 'Uploading your photos' : 'Saving your order'}</h2>
       <p id="order-upload-description" className="mt-2 text-center text-sm leading-6 text-ink/65">Please keep this page open. Don’t close or refresh it until your photos finish uploading and your order is confirmed.</p>
       {uploadStatus.total > 0 && <div className="mt-6">
-        <div className="mb-2 flex justify-between text-xs font-medium text-ink/60"><span>{uploadStatus.completed < uploadStatus.total ? 'Photos uploaded' : 'Photos uploaded'}</span><span>{uploadStatus.completed} / {uploadStatus.total}</span></div>
+        <div className="mb-2 flex justify-between text-xs font-medium text-ink/60"><span>Photos uploaded</span><span>{uploadStatus.completed} / {uploadStatus.total}</span></div>
         <div className="h-2 overflow-hidden rounded-full bg-sand"><div className="h-full rounded-full bg-brand transition-[width] duration-300" style={{ width: `${Math.min(100, Math.round(uploadStatus.completed / uploadStatus.total * 100))}%` }} /></div>
       </div>}
       <p role="status" aria-live="polite" className="mt-4 text-center text-xs text-ink/55">{progress}</p>

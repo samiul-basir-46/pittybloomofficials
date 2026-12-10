@@ -43,14 +43,14 @@ export default function AddOnModal({ magazine, size, initial = [], onClose, onCo
   // Rendered on document.body so no parent (transforms, overflow) can ever shift it off the screen.
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 sm:items-center sm:p-6"
-      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+      className="fixed inset-0 z-50 flex cursor-pointer items-end justify-center bg-black/50 sm:items-center sm:p-6"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="Choose add-ons"
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl motion-safe:animate-page-in sm:rounded-3xl"
+        className="flex max-h-[92dvh] w-full max-w-3xl cursor-default flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl motion-safe:animate-page-in sm:rounded-3xl"
       >
         <div className="flex items-center justify-between border-b border-sand px-5 py-4 sm:px-7">
           <div>
@@ -62,7 +62,7 @@ export default function AddOnModal({ magazine, size, initial = [], onClose, onCo
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto px-5 py-5 sm:px-7">
+        <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-5 sm:px-7">
           <div className="flex items-center gap-4 rounded-2xl border border-sand bg-cream p-3 sm:p-4">
             <div className="size-20 shrink-0 overflow-hidden rounded-xl bg-sand sm:size-24">
               <SmartImage src={magazine.image} alt={magazine.title} />
@@ -137,7 +137,7 @@ export default function AddOnModal({ magazine, size, initial = [], onClose, onCo
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-4 border-t border-sand bg-white px-5 py-4 sm:px-7">
+        <div className="flex items-center justify-between gap-4 border-t border-sand bg-white px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-7">
           <div>
             <p className="text-xs text-ink/50">
               {selected.length ? `${selected.length} add-on${selected.length > 1 ? 's' : ''} selected` : 'No add-ons'}

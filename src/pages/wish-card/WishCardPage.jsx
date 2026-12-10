@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { ArrowRight, ChevronLeft, ChevronRight, Check, Ruler, ShoppingCart } from 'lucide-react'
 import Container from '../../shared/ui/Container'
@@ -31,7 +31,7 @@ export default function WishCardPage() {
     if (thumb && row) row.scrollTo({ left: thumb.offsetLeft - (row.clientWidth - thumb.clientWidth) / 2, behavior: 'smooth' })
   }, [active])
 
-  if (loading) return <p className="py-32 text-center text-ink/60">Loadingâ€¦</p>
+  if (loading) return <p className="py-32 text-center text-ink/60">Loading…</p>
   if (!card || !chosen) return <div className="py-24 text-center text-ink/60">The Wish Card is not available right now. <Link className="text-brand underline" to="/">Go home</Link></div>
   const start = (cart) => navigate(`/wish-card/order?size=${chosen.id}${cart ? '&mode=cart' : ''}`)
   const onTouchEnd = (event) => {

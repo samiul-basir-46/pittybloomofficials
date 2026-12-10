@@ -10,6 +10,7 @@ import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
 import { buildOrder } from '../../shared/utils/orders'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
+import OrderConfirmationNotes from '../../shared/ui/OrderConfirmationNotes'
 import { formatPrice } from '../../shared/utils/format'
 import { deliveryFee, orderImageType } from '../../shared/utils/manualOrderRules'
 import { inputClass } from '../../admin/classes'
@@ -98,11 +99,11 @@ export default function MiniMagazineOrderPage() {
   }
 
   return <div className="min-h-screen bg-cream pb-16 pt-6 sm:pt-10"><Container>
-    {placedOrder ? <section className="mx-auto mt-12 max-w-xl rounded-3xl border border-sand bg-white p-8 text-center shadow-sm">
+    {placedOrder ? <section className="mx-auto mt-12 max-w-xl rounded-3xl border border-sand bg-white p-6 text-center shadow-sm sm:p-8">
       <CheckCircle2 className="mx-auto text-green-600" size={44} />
-      <h1 className="mt-4 font-serif text-3xl">Your order is confirmed</h1>
-      <p className="mt-2 text-sm text-ink/60">Order ID: <strong className="text-ink">{placedOrder.id}</strong>. We’ll contact you to confirm delivery and payment.</p>
-      
+      <h1 className="mt-4 font-serif text-3xl">Your order has been placed</h1>
+      <p className="mt-2 text-sm text-ink/60">Order ID: <strong className="text-ink">{placedOrder.id}</strong></p>
+      <OrderConfirmationNotes order={placedOrder} total={placedOrder.total} showAdvance={false} showDraftNotice={false} className="mt-5" />
       <InvoiceButton order={placedOrder} className="mt-6 justify-center" />
       <Button className="mt-6" onClick={() => navigate('/account')}>View my orders</Button>
     </section> : <>
@@ -111,7 +112,7 @@ export default function MiniMagazineOrderPage() {
         <section className="min-w-0 max-w-full space-y-6 rounded-2xl border border-sand bg-white p-4 shadow-sm sm:p-7">
           <div>
             <h2 className="font-serif text-2xl">Your photos</h2>
-            <input ref={inputRef} type="file" accept="image/*" multiple className="sr-only" onChange={addPhotos} />
+            <input ref={inputRef} type="file" accept="image/*,.heic,.heif" multiple className="sr-only" onChange={addPhotos} />
             {photos.length > 0 && <div className="mt-4 flex w-full min-w-0 gap-2.5 overflow-x-auto pb-2">{photos.map((photo) => <div key={photo.id} className="relative w-24 shrink-0 overflow-hidden rounded-lg border border-sand bg-cream sm:w-28">
               {photo.url && <img src={photo.url} alt={photo.name} className="aspect-square w-full object-cover" />}
               <p className="truncate px-2 py-1.5 text-xs" title={photo.name}>{photo.name}</p>

@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDownToLine, ArrowLeft, Check, Copy, Download, ExternalLink, Instagram, Mail, MapPin, MessageCircle, Package, Pencil, Send, Trash2, UserRound } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, Check, Copy, ExternalLink, Instagram, LoaderCircle, Mail, MapPin, MessageCircle, Package, Pencil, RefreshCw, Send, ShieldAlert, ShieldCheck, ShieldQuestion, Trash2, UserRound } from 'lucide-react'
 import SmartImage from '../shared/ui/SmartImage'
 import useAsync from '../shared/hooks/useAsync'
 import { addonsApi, getMagazines, getOrderSettings, ordersApi } from '../shared/services/contentService'
 import { formatPrice } from '../shared/utils/format'
+import { whatsappNumber } from '../shared/utils/social'
 import { getUrgency } from '../shared/utils/urgency'
 import { inputClass } from './classes'
 import { LEVEL_STYLE, StatusBadge, UrgencyPill, when } from './orderUi'
@@ -13,10 +14,13 @@ import { photoStore } from '../pages/order/lib/photoStore'
 import { adminAuth } from '../shared/services/firebaseClient'
 import { useAdminAuth } from './AdminAuthContext'
 import { longDate } from '../pages/order/lib/pricing'
-import { createSteadfastConsignment } from './steadfastApi'
+import { checkSteadfastFraud, createSteadfastConsignment, evaluateFraudRisk, normalizeBangladeshPhone } from './steadfastApi'
 import { dispatchOrder } from './dispatchFlow'
 import { downloadPhotoZip } from './photoZip'
-import { downloadInvoice } from '../shared/invoice/downloadInvoice'
+import { copyText } from './clipboard'
+import InvoiceButton from '../shared/invoice/InvoiceButton'
+import { paymentSummaryFor } from '../shared/utils/advancePayment'
+import { syncOrderPaymentFields } from '../shared/services/advancePaymentService'
 
 const Card = ({ title, aside, children, className = '' }) => (
   <section className={`rounded-2xl border border-sand bg-white p-5 shadow-sm sm:p-6 ${className}`}>
@@ -147,6 +151,95 @@ function OrderItem({ item, index, image, onDownloadPhotos, zipLoading }) {
   </article>
 }
 
+const FRAUD_STYLES = {
+  safe: { box: 'border-emerald-200 bg-emerald-50/75', badge: 'bg-emerald-600 text-white', text: 'text-emerald-900', Icon: ShieldCheck },
+  caution: { box: 'border-amber-200 bg-amber-50/80', badge: 'bg-amber-600 text-white', text: 'text-amber-950', Icon: ShieldAlert },
+  unsafe: { box: 'border-red-200 bg-red-50/85', badge: 'bg-red-600 text-white', text: 'text-red-900', Icon: ShieldAlert },
+  new: { box: 'border-sand bg-cream', badge: 'bg-ink/70 text-white', text: 'text-ink', Icon: ShieldQuestion },
+}
+
+function FraudCheckCard({ phone }) {
+  const normalized = normalizeBangladeshPhone(phone)
+  const [state, setState] = useState({ status: 'idle', data: null, error: '' })
+  const [refreshTick, setRefreshTick] = useState(0)
+  const hasCheckedOnceRef = useRef(false)
+
+  useEffect(() => {
+    if (!normalized) {
+      setState({ status: 'invalid', data: null, error: '' })
+      return undefined
+    }
+    const controller = new AbortController()
+    const delay = hasCheckedOnceRef.current ? 400 : 0
+    const timer = window.setTimeout(async () => {
+      setState((prev) => ({ status: 'loading', data: prev.data, error: '' }))
+      try {
+        const record = await checkSteadfastFraud(normalized, { signal: controller.signal })
+        if (!controller.signal.aborted) {
+          hasCheckedOnceRef.current = true
+          setState({ status: 'done', data: evaluateFraudRisk(record), error: '' })
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          hasCheckedOnceRef.current = true
+          setState({ status: 'error', data: null, error: error instanceof Error ? error.message : 'Could not run fraud check.' })
+        }
+      }
+    }, delay)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [normalized, refreshTick])
+
+  if (state.status === 'invalid') {
+    return <div className="rounded-xl border border-sand bg-cream/70 p-3 text-xs text-ink/60">Enter a valid 11-digit recipient phone number (01XXXXXXXXX) to run the Steadfast fraud check.</div>
+  }
+
+  const risk = state.data
+  const theme = risk ? FRAUD_STYLES[risk.status] : FRAUD_STYLES.new
+  const StatusIcon = theme.Icon
+
+  return <div aria-live="polite" className={`rounded-xl border p-3.5 transition-colors ${state.status === 'error' ? 'border-amber-200 bg-amber-50/70' : theme.box}`}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
+        {state.status === 'loading'
+          ? <LoaderCircle size={16} className="shrink-0 animate-spin text-brand" />
+          : <StatusIcon size={16} className={`shrink-0 ${state.status === 'error' ? 'text-amber-700' : theme.text}`} />}
+        <span className="text-xs font-semibold uppercase tracking-[.08em] text-ink/70">Fraud check · {normalized}</span>
+        {risk && <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${theme.badge}`}>{risk.label}</span>}
+      </div>
+      <button type="button" disabled={state.status === 'loading'} onClick={() => setRefreshTick((n) => n + 1)} className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-black/10 bg-white/80 px-2.5 text-xs font-medium text-ink hover:bg-white disabled:opacity-50"><RefreshCw size={12} className={state.status === 'loading' ? 'animate-spin' : ''} />Re-check</button>
+    </div>
+
+    {state.status === 'loading' && !risk && <p className="mt-2 text-xs text-ink/60">Checking customer delivery history on Steadfast…</p>}
+    {state.status === 'error' && <p className="mt-2 text-xs text-amber-900">{state.error}</p>}
+
+    {risk && <>
+      <p className={`mt-2 text-xs font-medium ${theme.text}`}>{risk.summary}</p>
+      <dl className="mt-2.5 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+        <div className="rounded-lg bg-white/85 px-2.5 py-2">
+          <dt className="text-[11px] text-ink/55">Delivered</dt>
+          <dd className="mt-0.5 font-semibold text-ink">{risk.deliveredCount}{risk.deliveryRatio != null ? ` (${risk.deliveryRatio}%)` : ''}</dd>
+        </div>
+        <div className="rounded-lg bg-white/85 px-2.5 py-2">
+          <dt className="text-[11px] text-ink/55">Cancelled</dt>
+          <dd className="mt-0.5 font-semibold text-ink">{risk.cancelledCount}{risk.cancellationRatio != null ? ` (${risk.cancellationRatio}%)` : ''}</dd>
+        </div>
+        <div className="rounded-lg bg-white/85 px-2.5 py-2">
+          <dt className="text-[11px] text-ink/55">Reports</dt>
+          <dd className={`mt-0.5 font-semibold ${risk.totalReports > 0 || risk.doubtfulReports ? 'text-red-700' : 'text-ink'}`}>{risk.totalReports}{risk.doubtfulReports ? ' · Doubtful' : ''}</dd>
+        </div>
+        <div className="rounded-lg bg-white/85 px-2.5 py-2">
+          <dt className="text-[11px] text-ink/55">{risk.score != null ? 'Score' : 'Volume'}</dt>
+          <dd className="mt-0.5 font-semibold capitalize text-ink">{risk.score != null ? risk.score : (risk.volumeRange || risk.volumeBand || '—')}</dd>
+        </div>
+      </dl>
+      {(risk.fraudCategories.length > 0 || risk.reasons.length > 0) && <div className="mt-2.5 flex flex-wrap gap-1.5">
+        {risk.fraudCategories.map((category) => <span key={category} className="rounded-md bg-red-100 px-2 py-0.5 text-[11px] font-medium text-red-800">{category}</span>)}
+        {risk.reasons.map((reason) => <span key={reason} className="rounded-md bg-white/85 px-2 py-0.5 text-[11px] text-ink/75">{reason}</span>)}
+      </div>}
+    </>}
+  </div>
+}
+
 export default function OrderDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -159,20 +252,13 @@ export default function OrderDetailPage() {
   const settingsData = useAsync(getOrderSettings)
   const now = useMemo(() => new Date(), [])
   const [notice, setNotice] = useState({ type: '', text: '' })
-  const [invoiceExport, setInvoiceExport] = useState('')
   const [noteText, setNoteText] = useState('')
   const [editing, setEditing] = useState(false)
   const [editForm, setEditForm] = useState(null)
   const [zipLoading, setZipLoading] = useState('')
   const [dispatchForm, setDispatchForm] = useState(null)
   const [dispatching, setDispatching] = useState(false)
-  const exportInvoice = async (format) => {
-    setInvoiceExport(format)
-    setNotice({ type: '', text: '' })
-    try { await downloadInvoice(order, format); setNotice({ type: 'ok', text: `Invoice ${format.toUpperCase()} downloaded.` }) }
-    catch (error) { setNotice({ type: 'error', text: error?.message || 'Could not export invoice.' }) }
-    finally { setInvoiceExport('') }
-  }
+  const actionBusyRef = useRef(false)
   const order = orders.data?.find((o) => o.id === id)
   const back = <Link to={listPath} className="mb-5 inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline"><ArrowLeft size={16} /> All orders</Link>
   if (orders.loading && !orders.data) return <p className="py-10 text-center text-ink/60">Loading…</p>
@@ -185,6 +271,8 @@ export default function OrderDetailPage() {
   const itemCount = allItems.reduce((sum, item) => sum + (Number(item.qty) || 0), 0)
   const summary = formatOrderSummary(order, settings, now)
   const changeStatus = async (status) => {
+    if (actionBusyRef.current) return false
+    actionBusyRef.current = true
     setNotice({ type: '', text: '' })
     try {
       const changedAt = new Date().toISOString()
@@ -205,16 +293,21 @@ export default function OrderDetailPage() {
       return true
     }
     catch { setNotice({ type: 'error', text: 'The status could not be saved. Please try again.' }); return false }
+    finally { actionBusyRef.current = false }
   }
   const saveNote = async () => {
     const text = noteText.trim()
-    if (!text) return
+    if (!text || actionBusyRef.current) return
+    actionBusyRef.current = true
     const notes = [...(order.adminNotes ?? []), { text, createdAt: new Date().toISOString(), author: 'Admin' }]
     try { await ordersApi.save({ ...order, adminNotes: notes }); await orders.reload(); setNoteText(''); setNotice({ type: 'ok', text: 'Admin note saved.' }) }
     catch { setNotice({ type: 'error', text: 'The note could not be saved. Please try again.' }) }
+    finally { actionBusyRef.current = false }
   }
   const saveEdit = async (event) => {
     event.preventDefault()
+    if (actionBusyRef.current) return
+    actionBusyRef.current = true
     try {
       const items = allItems.map((item, index) => ({ ...item, price: Math.max(0, Number(editForm.itemPrices[index]) || 0) }))
       const totals = items.reduce((sum, item) => {
@@ -259,11 +352,12 @@ export default function OrderDetailPage() {
         delivery,
         deliveryCharge,
         rushCharge,
-        advancePaid,
+        ...syncOrderPaymentFields(order, total, advancePaid),
         total,
       })
       await orders.reload(); setEditing(false); setNotice({ type: 'ok', text: 'Order details updated.' })
     } catch { setNotice({ type: 'error', text: 'Order details could not be saved.' }) }
+    finally { actionBusyRef.current = false }
   }
   const openEditor = () => {
     const city = order.deliveryInfo?.city ?? ''
@@ -292,7 +386,6 @@ export default function OrderDetailPage() {
       alternative_phone: c.phone && c.phone !== (c.deliveryPhone || c.phone) ? String(c.phone).replace(/\D/g, '').replace(/^880(?=1)/, '') : '',
       recipient_address: c.address || '',
       cod_amount: String(Math.max(0, (Number(order.total) || 0) - (Number(order.advancePaid) || 0))),
-      item_description: allItems.map((item) => item.name).filter(Boolean).join(' + '),
       note: '',
     })
   }
@@ -339,15 +432,15 @@ export default function OrderDetailPage() {
   }
   const subtotal = (Number(order.magazineTotal) || 0) + (Number(order.addonTotal) || 0) + (Number(order.otherTotal) || 0)
   const copySummary = async () => {
-    try { await navigator.clipboard.writeText(summary); setNotice({ type: 'ok', text: 'Production summary copied.' }) }
-    catch { setNotice({ type: 'error', text: 'Could not copy the production summary.' }) }
+    const ok = await copyText(summary)
+    setNotice(ok ? { type: 'ok', text: 'Production summary copied.' } : { type: 'error', text: 'Could not copy the production summary.' })
   }
 
   return <div className="pb-8">
     {back}
     <header className="mb-5 flex items-start justify-between gap-2 sm:mb-7 sm:items-end sm:gap-4">
       <div className="min-w-0 flex-1"><div className="mb-2 flex flex-wrap items-center gap-2"><StatusBadge status={order.status} /><UrgencyPill urgency={urgency} /></div><h1 className="break-words font-serif text-[1.7rem] leading-tight sm:text-[2.1rem]">Order {order.id}</h1><div className="mt-1 flex items-baseline justify-between gap-2 sm:block"><p className="text-xs text-ink/60 sm:text-sm">Placed {when(order.createdAt)}</p><p className="shrink-0 font-serif text-xl font-semibold sm:hidden">{formatPrice(order.total)}</p></div></div>
-      <div className="flex shrink-0 flex-wrap items-start justify-end gap-2 sm:items-end sm:gap-4"><button type="button" title="Copy production summary" aria-label="Copy production summary" onClick={copySummary} className="inline-flex size-10 items-center justify-center rounded-xl border border-sand bg-white text-brand transition hover:bg-cream sm:size-11"><Copy size={17} /></button><button type="button" disabled={!!invoiceExport} onClick={() => exportInvoice("pdf")} className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-brand px-3 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-60 sm:min-h-11 sm:px-4 sm:text-sm"><Download size={16} />{invoiceExport === "pdf" ? "Making PDF…" : "Invoice PDF"}</button><button type="button" disabled={!!invoiceExport} onClick={() => exportInvoice("jpg")} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-sand bg-white px-3 text-xs font-semibold text-brand transition hover:bg-cream disabled:opacity-60 sm:min-h-11 sm:px-4 sm:text-sm">{invoiceExport === "jpg" ? "Making JPG…" : "Invoice JPG"}</button><div className="hidden text-right sm:block"><p className="text-xs uppercase tracking-widest text-ink/50">Total amount</p><p className="font-serif text-3xl font-semibold">{formatPrice(order.total)}</p></div></div>
+      <div className="flex shrink-0 flex-wrap items-start justify-end gap-2 sm:items-end sm:gap-4"><button type="button" title="Copy production summary" aria-label="Copy production summary" onClick={copySummary} className="inline-flex size-10 items-center justify-center rounded-xl border border-sand bg-white text-brand transition hover:bg-cream sm:size-11"><Copy size={17} /></button><InvoiceButton order={order} className="justify-end" /><div className="hidden text-right sm:block"><p className="text-xs uppercase tracking-widest text-ink/50">Total amount</p><p className="font-serif text-3xl font-semibold">{formatPrice(order.total)}</p></div></div>
     </header>
 
     <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
@@ -355,7 +448,7 @@ export default function OrderDetailPage() {
         <Card title="Customer">
           <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
             <div className="flex min-w-0 gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-cream text-brand"><UserRound size={18} /></span><LabelValue label="Customer name">{c.name}</LabelValue></div>
-            {c.phone && <div className="flex min-w-0 gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-cream text-brand"><MessageCircle size={18} /></span><LabelValue label="WhatsApp"><a href={`https://wa.me/${String(c.phone).replace(/\D/g, '')}`} className="text-brand hover:underline">{c.phone}</a></LabelValue></div>}
+            {c.phone && <div className="flex min-w-0 gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-cream text-brand"><MessageCircle size={18} /></span><LabelValue label="WhatsApp"><a href={`https://wa.me/${whatsappNumber(c.phone) || String(c.phone).replace(/\D/g, '')}`} className="text-brand hover:underline">{c.phone}</a></LabelValue></div>}
             {c.instagram && <div className="flex min-w-0 gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-cream text-brand"><Instagram size={18} /></span><LabelValue label="Instagram"><a href={`https://instagram.com/${String(c.instagram).replace(/^@/, '')}`} target="_blank" rel="noreferrer" className="text-brand hover:underline">{c.instagram}</a></LabelValue></div>}
             {c.email && <div className="flex min-w-0 gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-xl bg-cream text-brand"><Mail size={18} /></span><LabelValue label="Email"><a href={`mailto:${c.email}`} className="text-brand hover:underline">{c.email}</a></LabelValue></div>}
           </div>
@@ -410,27 +503,40 @@ export default function OrderDetailPage() {
             <LabelValue label="Recipient">{c.recipient || c.name}</LabelValue>
             <LabelValue label="Address">{c.address}</LabelValue>
             <LabelValue label="Phone">{c.deliveryPhone || c.phone ? <a href={`tel:${c.deliveryPhone || c.phone}`} className="text-brand hover:underline">{c.deliveryPhone || c.phone}</a> : ''}</LabelValue>
-            <LabelValue label="Delivery date">{order.deliveryInfo?.date ? <span className="inline-flex items-center gap-1.5"><Package size={15} />{order.delivery.split(' · ').slice(1).join(' · ') || order.deliveryInfo.date}</span> : order.delivery}</LabelValue>
+            <LabelValue label="Delivery date">{order.deliveryInfo?.date ? <span className="inline-flex items-center gap-1.5"><Package size={15} />{(order.delivery || '').split(' · ').slice(1).join(' · ') || order.deliveryInfo.date}</span> : order.delivery}</LabelValue>
             {order.deliveryInfo?.locationLabel && <LabelValue label="Delivery area"><span className="inline-flex items-center gap-1.5"><MapPin size={15} />{order.deliveryInfo.locationLabel}{cityText(order) ? ` · ${cityText(order)}` : ''}</span></LabelValue>}
             {order.deliveryInfo?.date && <div className={`rounded-xl border px-3 py-2 text-sm font-semibold ${LEVEL_STYLE[urgency.level].pill}`}>{urgency.level === 'none' ? 'No longer open' : `${LEVEL_STYLE[urgency.level].title}: ${urgency.label}`}</div>}
             {order.trackingNumber && <div className="rounded-xl border border-sand bg-cream p-3"><p className="text-xs text-ink/55">{order.courierName || 'Courier'} tracking code</p><p className="mt-1 font-mono text-sm font-semibold">{order.trackingNumber}</p><a href={isSteadfastUrl(order.trackingUrl) ? order.trackingUrl : 'https://steadfast.com.bd/tracking'} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">{order.trackingUrl ? 'Open tracking link' : 'Open Steadfast tracking page'} <ExternalLink size={13} /></a>{!order.trackingUrl && <p className="mt-1 text-xs text-ink/55">Add the tracking link from the Steadfast SMS in Edit order details for direct tracking.</p>}{order.consignmentId && <p className="mt-1 text-xs text-ink/55">Consignment ID: {order.consignmentId}</p>}</div>}
           </div>
         </Card>
 
-        <Card title="Payment summary">
+        <Card title="Payment summary" aside={(() => { const p = paymentSummaryFor(order); return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${p.meta.pill}`}>{p.meta.label}</span> })()}>
           <dl className="space-y-0 text-sm">
             {allItems.map((item, index) => <div key={`${item.id}-${index}`} className="flex justify-between gap-3 border-b border-dashed border-sand py-2"><dt className="min-w-0 text-ink/65">{item.name} × {item.qty}</dt><dd className="shrink-0 font-medium">{formatPrice(item.price * item.qty)}</dd></div>)}
             <div className="flex justify-between gap-3 border-b border-dashed border-sand py-2"><dt className="font-semibold">Product price</dt><dd className="font-medium">{formatPrice(subtotal)}</dd></div>
             {order.deliveryInfo && <div className="flex justify-between gap-3 border-b border-dashed border-sand py-2"><dt className="text-ink/65">Delivery charge</dt><dd>{formatPrice(order.deliveryCharge || 0)}</dd></div>}
             {!!order.rushCharge && <div className="flex justify-between gap-3 py-2"><dt className="text-ink/65">Rush delivery</dt><dd>{formatPrice(order.rushCharge)}</dd></div>}
-            <div className="flex justify-between gap-3 border-t border-dashed border-sand py-2"><dt className="text-ink/65">Advance paid</dt><dd>{formatPrice(order.advancePaid || 0)}</dd></div>
+            <div className="flex justify-between gap-3 border-t border-dashed border-sand py-2"><dt className="text-ink/65">Verified advance paid</dt><dd className="font-medium text-emerald-700">{formatPrice(order.advancePaid || 0)}</dd></div>
             <div className="flex justify-between gap-3 py-1 font-semibold"><dt>Due on delivery</dt><dd>{formatPrice(Math.max(0, (Number(order.total) || 0) - (Number(order.advancePaid) || 0)))}</dd></div>
           </dl>
           <div className="mt-3 flex items-baseline justify-between gap-3 rounded-xl bg-brand px-4 py-3 text-white"><span className="text-sm">Total amount</span><span className="font-serif text-2xl font-semibold">{formatPrice(order.total)}</span></div>
+          {order.latestPayment && (
+            <div className="mt-3 rounded-xl border border-sand bg-cream p-3 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-ink">Latest submission ({order.latestPayment.method})</span>
+                <span className="font-mono font-semibold text-brand">{order.latestPayment.trxId}</span>
+              </div>
+              <p className="mt-1 text-ink/70">Submitted {formatPrice(order.latestPayment.submittedAmount)} · Status: <strong className="capitalize">{order.latestPayment.status.replace('_', ' ')}</strong></p>
+              {order.latestPayment.rejectionReason && <p className="mt-1 text-red-700">Reason: {order.latestPayment.rejectionReason}</p>}
+              <Link to={`/admin/advance-payments?status=all&q=${encodeURIComponent(order.id)}`} className="mt-2 inline-flex font-semibold text-brand underline">
+                Open in Advance Payments →
+              </Link>
+            </div>
+          )}
         </Card>
       </aside>
     </div>
-    {editing && editForm && <div role="dialog" aria-modal="true" aria-labelledby="edit-order-title" className="fixed inset-0 z-[80] grid place-items-center bg-black/50 p-4"><form onSubmit={saveEdit} className="max-h-[90vh] w-full max-w-2xl space-y-5 overflow-y-auto rounded-2xl border border-sand bg-[#fdfcf9] p-5 shadow-xl sm:p-6">
+    {editing && editForm && <div role="dialog" aria-modal="true" aria-labelledby="edit-order-title" className="fixed inset-0 z-[80] grid place-items-center bg-black/50 p-4"><form onSubmit={saveEdit} className="max-h-[90dvh] w-full max-w-2xl space-y-5 overflow-y-auto overscroll-contain rounded-2xl border border-sand bg-[#fdfcf9] p-5 shadow-xl sm:p-6">
       <div className="sticky top-0 flex items-center justify-between bg-[#fdfcf9] pb-2"><h2 id="edit-order-title" className="font-serif text-2xl">Edit order details</h2><button type="button" onClick={() => setEditing(false)} className="rounded-lg px-3 py-1 text-sm hover:bg-cream">Close</button></div>
       <fieldset className="grid gap-3 sm:grid-cols-2"><legend className="mb-2 text-xs font-semibold uppercase tracking-widest text-ink/60">Customer</legend>
         {[['name','Customer name','text'],['phone','WhatsApp number','tel'],['instagram','Instagram','text'],['email','Email','email'],['recipient','Delivery recipient','text'],['deliveryPhone','Delivery phone number','tel'],['address','Delivery address','text'],['city','City / district','text']].map(([key,label,type]) => <label key={key} className="block text-xs text-ink/60">{label}<input type={type} className={`${inputClass} mt-1`} value={editForm[key]} onChange={(e) => setEditForm({ ...editForm, [key]: e.target.value })} /></label>)}
@@ -438,21 +544,22 @@ export default function OrderDetailPage() {
       </fieldset>
       <fieldset className="grid gap-3 sm:grid-cols-2"><legend className="mb-2 text-xs font-semibold uppercase tracking-widest text-ink/60">Delivery</legend>
         <label className="block text-xs text-ink/60">Delivery area<input className={`${inputClass} mt-1`} value={editForm.locationLabel} onChange={(e) => setEditForm({ ...editForm, locationLabel: e.target.value })} /></label>
-        <label className="block text-xs text-ink/60">Delivery date<input type="date" className={`${inputClass} mt-1`} value={editForm.deliveryDate} onChange={(e) => setEditForm({ ...editForm, deliveryDate: e.target.value })} /></label>
+        <label className="block text-xs text-ink/60">Delivery date<input type="date" className={`${inputClass} mt-1 block min-h-[44px] min-w-0 appearance-none`} value={editForm.deliveryDate} onChange={(e) => setEditForm({ ...editForm, deliveryDate: e.target.value })} /></label>
         <label className="block text-xs text-ink/60 sm:col-span-2">Steadfast tracking link<input type="url" placeholder="Paste the tracking link from Steadfast SMS" className={`${inputClass} mt-1`} value={editForm.trackingUrl} onChange={(e) => setEditForm({ ...editForm, trackingUrl: e.target.value })} /><span className="mt-1 block text-[11px] text-ink/50">Customers can open this link directly from My Orders.</span></label>
       </fieldset>
       <fieldset className="space-y-3"><legend className="mb-2 text-xs font-semibold uppercase tracking-widest text-ink/60">Prices (৳)</legend>
         {allItems.map((item, index) => <label key={`${item.id}-${index}`} className="grid grid-cols-[minmax(0,1fr)_120px] items-center gap-3 text-sm"><span className="min-w-0 truncate">{item.name} <span className="text-xs text-ink/55">× {item.qty}</span></span><input aria-label={`${item.name} unit price`} type="number" min="0" step="1" className={inputClass} value={editForm.itemPrices[index]} onChange={(e) => setEditForm({ ...editForm, itemPrices: editForm.itemPrices.map((price, i) => i === index ? e.target.value : price) })} /></label>)}
         <div className="grid gap-3 sm:grid-cols-2"><label className="block text-xs text-ink/60">Delivery charge<input type="number" min="0" step="1" className={`${inputClass} mt-1`} value={editForm.deliveryCharge} onChange={(e) => setEditForm({ ...editForm, deliveryCharge: e.target.value })} /></label><label className="block text-xs text-ink/60">Rush delivery charge<input type="number" min="0" step="1" className={`${inputClass} mt-1`} value={editForm.rushCharge} onChange={(e) => setEditForm({ ...editForm, rushCharge: e.target.value })} /></label></div>
-        <label className="block text-xs text-ink/60">Advance paid (৳)<input type="number" min="0" max={Number(order.total) || undefined} step="1" className={`${inputClass} mt-1`} value={editForm.advancePaid} onChange={(e) => setEditForm({ ...editForm, advancePaid: e.target.value })} /><span className="mt-1 block text-[11px] text-ink/50">This amount will be deducted from the cash on delivery amount.</span></label>
+        <label className="block text-xs text-ink/60">Advance paid (৳)<input type="number" min="0" max={(allItems.reduce((sum, item, index) => sum + Math.max(0, Number(editForm.itemPrices[index]) || 0) * (Number(item.qty) || 0), 0) + Math.max(0, Number(editForm.deliveryCharge) || 0) + Math.max(0, Number(editForm.rushCharge) || 0)) || undefined} step="1" className={`${inputClass} mt-1`} value={editForm.advancePaid} onChange={(e) => setEditForm({ ...editForm, advancePaid: e.target.value })} /><span className="mt-1 block text-[11px] text-ink/50">This amount will be deducted from the cash on delivery amount.</span></label>
       </fieldset>
       <div className="flex justify-end gap-2 border-t border-sand pt-4"><button type="button" onClick={() => setEditing(false)} className="min-h-11 rounded-xl border border-sand px-4 text-sm">Cancel</button><button type="submit" className="min-h-11 rounded-xl bg-brand px-4 text-sm font-semibold text-white">Save changes</button></div>
     </form></div>}
-    {dispatchForm && <div role="dialog" aria-modal="true" aria-labelledby="steadfast-title" className="fixed inset-0 z-[80] grid place-items-center bg-black/50 p-4"><form onSubmit={submitDispatch} className="max-h-[90vh] w-full max-w-xl space-y-4 overflow-y-auto rounded-2xl border border-sand bg-[#fdfcf9] p-5 shadow-xl sm:p-6">
+    {dispatchForm && <div role="dialog" aria-modal="true" aria-labelledby="steadfast-title" className="fixed inset-0 z-[80] grid place-items-center bg-black/50 p-4"><form onSubmit={submitDispatch} className="max-h-[90dvh] w-full max-w-xl space-y-4 overflow-y-auto overscroll-contain rounded-2xl border border-sand bg-[#fdfcf9] p-5 shadow-xl sm:p-6">
       <div className="flex items-center justify-between"><div><h2 id="steadfast-title" className="font-serif text-2xl">Steadfast dispatch</h2><p className="text-xs text-ink/55">Order {order.id} · Review courier details</p></div><button type="button" disabled={dispatching} onClick={() => setDispatchForm(null)} className="rounded-lg px-3 py-1 text-sm hover:bg-cream">Close</button></div>
       <p className="rounded-xl bg-cream p-3 text-sm">Advance paid: <strong>{formatPrice(order.advancePaid || 0)}</strong> · Due on delivery: <strong>{formatPrice(Math.max(0, (Number(order.total) || 0) - (Number(order.advancePaid) || 0)))}</strong></p>
+      <FraudCheckCard phone={dispatchForm.recipient_phone} />
       <div className="grid gap-3 sm:grid-cols-2">
-        {[['recipient_name','Recipient name','text'],['recipient_phone','Recipient phone','tel'],['alternative_phone','Alternative phone (optional)','tel'],['cod_amount','Cash on delivery amount (৳)','number'],['item_description','Parcel description','text']].map(([key,label,type]) => <label key={key} className={`block text-xs text-ink/60 ${key === 'item_description' ? 'sm:col-span-2' : ''}`}>{label}<input required={key !== 'alternative_phone'} min={type === 'number' ? '0' : undefined} step={type === 'number' ? '1' : undefined} className={`${inputClass} mt-1`} type={type} value={dispatchForm[key]} onChange={(e) => setDispatchForm({ ...dispatchForm, [key]: e.target.value })} /></label>)}
+        {[['recipient_name','Recipient name','text'],['recipient_phone','Recipient phone','tel'],['alternative_phone','Alternative phone (optional)','tel'],['cod_amount','Cash on delivery amount (৳)','number']].map(([key,label,type]) => <label key={key} className="block text-xs text-ink/60">{label}<input required={key !== 'alternative_phone'} min={type === 'number' ? '0' : undefined} step={type === 'number' ? '1' : undefined} className={`${inputClass} mt-1`} type={type} value={dispatchForm[key]} onChange={(e) => setDispatchForm({ ...dispatchForm, [key]: e.target.value })} /></label>)}
         <label className="block text-xs text-ink/60 sm:col-span-2">Delivery address<textarea required rows={3} className={`${inputClass} mt-1`} value={dispatchForm.recipient_address} onChange={(e) => setDispatchForm({ ...dispatchForm, recipient_address: e.target.value })} /></label>
         <label className="block text-xs text-ink/60 sm:col-span-2">Courier rider note (optional)<textarea rows={2} placeholder="Leave blank if there is no rider note" className={`${inputClass} mt-1`} value={dispatchForm.note} onChange={(e) => setDispatchForm({ ...dispatchForm, note: e.target.value })} /></label>
       </div>

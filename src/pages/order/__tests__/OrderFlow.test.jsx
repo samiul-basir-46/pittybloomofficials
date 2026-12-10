@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import App from '../../../App'
@@ -31,13 +31,6 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-async function fillBirthday() {
-  await user.click(screen.getByRole('radio', { name: /birthday/i }))
-  await type(/name of the birthday person/i, 'Sarah Ahmed')
-  await type(/birthday date/i, '15 October 2002')
-  await type(/birthday person age/i, '21st')
-  await type(/cute notes/i, 'Happy birthday!')
-}
 async function fillDelivery(location = /inside dhaka/i) {
   await type(/contact number/i, '01712345678')
   await type(/recipient name/i, 'Sarah')
@@ -126,9 +119,10 @@ describe('magazine order journey', () => {
     const saved = orders()
     expect(saved).toHaveLength(1)
     const order = saved[0]
-    // The success screen is just the title and the Order ID, with no extra instructions
-    expect(screen.getByText(/order id:/i)).toHaveTextContent(`Order ID: ${order.id}`)
-    expect(screen.queryByText(/whatsapp|what to do next|almost done/i)).not.toBeInTheDocument()
+    // The success screen does not show legacy WhatsApp / "what to do next" / "almost done" copy
+    const statusCard = within(screen.getByRole('status'))
+    expect(statusCard.getByText(/order id:/i)).toHaveTextContent(`Order ID: ${order.id}`)
+    expect(statusCard.queryByText(/whatsapp|what to do next|almost done/i)).not.toBeInTheDocument()
     expect(order).toMatchObject({ status: 'New', magazineTotal: 1098, addonTotal: 0, deliveryCharge: 60, rushCharge: 100, total: 1258 })
     expect(order.items).toHaveLength(2)
     expect(order.items[0]).toMatchObject({ kind: 'magazine', qty: 1, price: 549, optionLabel: 'A4 Magazine · 8 Pages' })
@@ -276,11 +270,10 @@ describe('magazine order journey', () => {
     first.unmount()
     sessionStorage.clear() // as if the customer came back later, in a new tab
 
-    // The cart lists the draft, and Resume order opens it at step 2 with the answers still there
+    // The cart lists the draft, and Continue opens it at step 2 with the answers still there
     open('/cart')
-    expect(await screen.findByText(/draft · not ordered yet/i)).toBeInTheDocument()
-    expect(screen.getByText(/step 2 of 6/i)).toBeInTheDocument()
-    await user.click(screen.getByRole('link', { name: /resume order/i }))
+    expect(await screen.findByText(/order in progress · step 2 of 6/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('link', { name: /continue your magazine order/i }))
     expect(await screen.findByLabelText(/name of the couples/i)).toHaveValue('Fahim & Sarah')
     expect(screen.getByRole('heading', { name: /personalize/i })).toBeInTheDocument()
   })

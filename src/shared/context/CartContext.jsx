@@ -35,6 +35,8 @@ export function CartProvider({ children }) {
     }
   }, [items])
 
+  useEffect(() => () => clearTimeout(timer.current), [])
+
   // Keep several browser tabs in sync.
   useEffect(() => {
     const onStorage = (e) => e.key === STORAGE_KEY && setItems(load())
@@ -85,7 +87,10 @@ export function CartProvider({ children }) {
   )
   const remove = useCallback((key) => setItems((prev) => prev.filter((i) => i.key !== key)), [])
   const clear = useCallback(() => setItems([]), [])
-  const dismissNotice = useCallback(() => setNotice(null), [])
+  const dismissNotice = useCallback(() => {
+    clearTimeout(timer.current)
+    setNotice(null)
+  }, [])
 
   const value = useMemo(
     () => ({

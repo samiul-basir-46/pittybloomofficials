@@ -7,6 +7,7 @@ import useOrders from '../shared/hooks/useOrders'
 import { getOrderSettings, ordersApi } from '../shared/services/contentService'
 import { formatPrice } from '../shared/utils/format'
 import { getUrgency } from '../shared/utils/urgency'
+import { PAYMENT_STATUS, paymentSummaryFor } from '../shared/utils/advancePayment'
 import { inputClass } from './classes'
 import { CopyButton } from './orderUi'
 import { groupedOrderSummaries } from './orderSummary'
@@ -25,6 +26,15 @@ const DATE_FILTERS = [
   { id: 'today', label: 'Today' },
   { id: '30d', label: 'Last 30 days' },
   { id: 'all', label: 'All dates' },
+]
+const PAYMENT_FILTERS = [
+  { id: 'all', label: 'All payments' },
+  { id: PAYMENT_STATUS.PENDING, label: 'Pending Verification' },
+  { id: PAYMENT_STATUS.VERIFIED, label: 'Verified' },
+  { id: PAYMENT_STATUS.PARTIALLY_PAID, label: 'Partially Paid' },
+  { id: PAYMENT_STATUS.PAY_LATER, label: 'Pay Later' },
+  { id: PAYMENT_STATUS.NOT_SUBMITTED, label: 'Not Submitted' },
+  { id: PAYMENT_STATUS.REJECTED, label: 'Rejected' },
 ]
 const PENDING = ['New', 'Confirmed', 'In production']
 const localDate = (value) => {
@@ -51,7 +61,7 @@ const searchValuesOf = (order) => [
   order.consignmentId,
   order.consignment_id,
   order.steadfastConsignment,
-  ...order.items.flatMap((item) => [item.name, item.optionLabel]),
+  ...(order.items ?? []).flatMap((item) => [item.name, item.optionLabel]),
 ].filter(Boolean)
 const instagramOf = (order) => String(order.customer?.instagram || '').trim().replace(/^@+/, '')
 const categoryOf = (item) => {
@@ -96,7 +106,11 @@ export default function OrdersPage({ fixedView = 'all' }) {
   const now = useMemo(() => new Date(), [])
   const all = ordersQuery.data ?? []
   // Finished and cancelled orders belong in their dedicated views.
-  const listOrders = fixedView === 'all' ? all.filter((order) => !['Delivered', 'Cancelled'].includes(order.status)) : all
+  const listOrders = fixedView === 'completed'
+    ? all.filter((order) => order.status === 'Delivered')
+    : fixedView === 'cancelled'
+      ? all.filter((order) => order.status === 'Cancelled')
+      : all.filter((order) => !['Delivered', 'Cancelled'].includes(order.status))
   const settings = settingsQuery.data ?? {}
   const query = params.get('q') ?? ''
   const urgencyFilter = ['all', 'overdue', 'urgent', 'standard'].includes(params.get('urgency')) ? params.get('urgency') : 'all'
@@ -108,6 +122,7 @@ export default function OrdersPage({ fixedView = 'all' }) {
       : STATUS_FILTERS
   const statusFilter = statusOptions.some((filter) => filter.id === params.get('status')) ? params.get('status') : 'all'
   const dateFilter = DATE_FILTERS.some((filter) => filter.id === params.get('date')) ? params.get('date') : 'all'
+  const paymentFilter = PAYMENT_FILTERS.some((filter) => filter.id === params.get('payment')) ? params.get('payment') : 'all'
   const requestedPage = Math.max(1, Number(params.get('page')) || 1)
 
   const set = (key, value, fallback, resetPage = true) => {
@@ -128,33 +143,36 @@ export default function OrdersPage({ fixedView = 'all' }) {
   }
 
   const search = query.trim().toLowerCase()
-  const matching = useMemo(() => listOrders.map((order) => ({ order, urgency: getUrgency(order, settings, now) })).filter(({ order, urgency }) => {
-    const created = orderDate(order)
-    const age = now.getTime() - created.getTime()
-    const matchesDate = dateFilter === 'all' || (dateFilter === 'today' ? localDate(order.createdAt) === localDate(now) : dateFilter === '30d' ? age <= 30 * 86400000 && age >= 0 : age <= 7 * 86400000 && age >= 0)
-    const statusMatchesList = fixedView === 'completed' ? order.status === 'Delivered' : fixedView === 'cancelled' ? order.status === 'Cancelled' : true
-    const matchesStatus = statusFilter === 'all' || (statusFilter === 'pending' ? PENDING.includes(order.status) : statusFilter === 'dispatched' ? order.status === 'Shipped' : statusFilter === 'completed' ? order.status === 'Delivered' : order.status === 'Cancelled')
-    const searchDigits = search.replace(/\D/g, '')
-    const matchesSearch = !search || searchValuesOf(order).some((value) => {
-      const text = String(value).toLowerCase()
-      return text.includes(search) || (searchDigits.length > 0 && /\d/.test(text) && text.replace(/\D/g, '').includes(searchDigits))
+  const matching = useMemo(() => {
+    const currentNow = new Date()
+    return listOrders.map((order) => ({ order, urgency: getUrgency(order, settings, now) })).filter(({ order, urgency }) => {
+      const created = orderDate(order)
+      const age = currentNow.getTime() - created.getTime()
+      const matchesDate = dateFilter === 'all' || (dateFilter === 'today' ? localDate(order.createdAt) === localDate(currentNow) : dateFilter === '30d' ? age <= 30 * 86400000 : age <= 7 * 86400000)
+      const matchesStatus = statusFilter === 'all' || (statusFilter === 'pending' ? PENDING.includes(order.status) : statusFilter === 'dispatched' ? order.status === 'Shipped' : statusFilter === 'completed' ? order.status === 'Delivered' : order.status === 'Cancelled')
+      const searchDigits = search.replace(/\D/g, '')
+      const matchesSearch = !search || searchValuesOf(order).some((value) => {
+        const text = String(value).toLowerCase()
+        return text.includes(search) || (searchDigits.length > 0 && /\d/.test(text) && text.replace(/\D/g, '').includes(searchDigits))
+      })
+      const selectedCategory = CATEGORY_TABS.find((tab) => tab.id === category)
+      const matchesCategory = !selectedCategory || (order.items ?? []).some(selectedCategory.matches)
+      const matchesUrgency = urgencyFilter === 'all' || urgency.level === urgencyFilter
+      const matchesPayment = paymentFilter === 'all' || paymentSummaryFor(order).status === paymentFilter
+      return matchesDate && matchesStatus && matchesSearch && matchesCategory && matchesPayment && (fixedView !== 'all' || matchesUrgency)
+    }).sort((a, b) => {
+      if (fixedView !== 'all') return String(b.order.createdAt || '').localeCompare(String(a.order.createdAt || ''))
+      const rank = (entry) => entry.order.status === 'Shipped' ? 3 : ({ overdue: 0, urgent: 1, standard: 2 }[entry.urgency.level] ?? 2)
+      const difference = rank(a) - rank(b)
+      if (difference) return difference
+      if (rank(a) < 3 && a.urgency.date !== b.urgency.date) {
+        if (!a.urgency.date) return 1
+        if (!b.urgency.date) return -1
+        return a.urgency.date.localeCompare(b.urgency.date)
+      }
+      return String(b.order.createdAt || '').localeCompare(String(a.order.createdAt || ''))
     })
-    const selectedCategory = CATEGORY_TABS.find((tab) => tab.id === category)
-    const matchesCategory = !selectedCategory || order.items.some(selectedCategory.matches)
-    const matchesUrgency = urgencyFilter === 'all' || urgency.level === urgencyFilter
-    return statusMatchesList && matchesDate && matchesStatus && matchesSearch && matchesCategory && (fixedView !== 'all' || matchesUrgency)
-  }), [listOrders, now, dateFilter, statusFilter, fixedView, search, category, urgencyFilter, settings]).sort((a, b) => {
-    if (fixedView !== 'all') return String(b.order.createdAt).localeCompare(String(a.order.createdAt))
-    const rank = (entry) => entry.order.status === 'Shipped' ? 3 : ({ overdue: 0, urgent: 1, standard: 2 }[entry.urgency.level] ?? 2)
-    const difference = rank(a) - rank(b)
-    if (difference) return difference
-    if (rank(a) < 3 && a.urgency.date !== b.urgency.date) {
-      if (!a.urgency.date) return 1
-      if (!b.urgency.date) return -1
-      return a.urgency.date.localeCompare(b.urgency.date)
-    }
-    return String(b.order.createdAt).localeCompare(String(a.order.createdAt))
-  })
+  }, [listOrders, now, dateFilter, statusFilter, paymentFilter, fixedView, search, category, urgencyFilter, settings])
 
   const deliveredToday = all.filter((order) => order.status === 'Delivered' && localDate(order.completedAt) === localDate(now))
   const pendingCount = all.filter((order) => PENDING.includes(order.status)).length
@@ -176,7 +194,7 @@ export default function OrdersPage({ fixedView = 'all' }) {
   }
   const revenueToday = deliveredToday.reduce((sum, order) => sum + (Number(order.total) || 0), 0)
   const urgentOrders = all.filter((order) => PENDING.includes(order.status) && ['overdue', 'urgent'].includes(getUrgency(order, settings, now).level))
-  const tabsCount = (matcher) => listOrders.filter((order) => order.items.some(matcher)).length
+  const tabsCount = (matcher) => listOrders.filter((order) => (order.items ?? []).some(matcher)).length
   const tabClass = (active) => `tb inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border px-4 text-sm font-medium transition ${active ? 'border-[#2F3A33] bg-[#2F3A33] text-[#FDFCF9]' : 'border-[#D9D4C7] bg-[#FDFCF9] text-[#2A2824] hover:bg-[#F1EEE6]'}`
   const pages = Math.max(1, Math.ceil(matching.length / 9))
   const page = Math.min(requestedPage, pages)
@@ -219,27 +237,38 @@ export default function OrdersPage({ fixedView = 'all' }) {
         </nav>
 
         <section className="min-w-0 overflow-hidden rounded-2xl border border-[#E6E2D8] bg-[#FDFCF9]" aria-label="Orders">
-          <div className="grid grid-cols-[minmax(105px,1fr)_minmax(76px,.72fr)_minmax(78px,.72fr)] gap-1.5 border-b border-[#EEEAE0] bg-[#FBFAF7] px-2.5 py-2.5 sm:grid-cols-[minmax(0,1fr)_168px_148px] sm:items-center sm:gap-3 sm:px-5 sm:py-3.5">
-            <label className="relative block min-w-0">
+          <div className="grid grid-cols-2 gap-1.5 border-b border-[#EEEAE0] bg-[#FBFAF7] px-2.5 py-2.5 sm:grid-cols-[minmax(0,1fr)_148px_156px_138px] sm:items-center sm:gap-3 sm:px-5 sm:py-3.5">
+            <label className="relative col-span-2 block min-w-0 sm:col-span-1">
               <span className="sr-only">Search by order number, customer name, WhatsApp or Instagram username</span>
               <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#817B70] sm:left-3.5 sm:size-[17px]" />
               <input type="search" className={`${inputClass} min-h-10 w-full rounded-lg border-[#E4DED2] bg-white pl-8 pr-1.5 text-[11px] shadow-[0_1px_2px_rgba(42,40,36,0.03)] transition focus:border-[#9A8870] focus:ring-2 focus:ring-[#9A8870]/15 sm:min-h-11 sm:rounded-xl sm:pl-10 sm:pr-3 sm:text-sm`} placeholder="Search orders…" value={query} onChange={(event) => set('q', event.target.value, '')} />
             </label>
             <FilterSelect label="Status" value={statusFilter} onChange={(value) => set('status', value, 'all')} options={statusOptions} />
+            <FilterSelect label="Payment" value={paymentFilter} onChange={(value) => set('payment', value, 'all')} options={PAYMENT_FILTERS} />
             <FilterSelect label="Date" value={dateFilter} onChange={(value) => set('date', value, 'all')} options={DATE_FILTERS} />
           </div>
 
           {ordersQuery.error ? <p role="alert" className="m-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">The orders could not be loaded. Please refresh the page.</p> : ordersQuery.loading && !ordersQuery.data ? <p className="py-12 text-center text-sm text-[#6B665C]">Loading orders…</p> : matching.length === 0 ? <div className="py-16 text-center text-[#6B665C]"><ClipboardList className="mx-auto mb-3" />{all.length ? 'No orders match these filters.' : 'No orders yet.'}</div> : <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[900px] border-collapse text-sm">
-                <thead><tr className="bg-[#F7F4ED] text-left text-xs font-semibold uppercase tracking-[.06em] text-[#6B665C]"><th className="px-5 py-3">Order</th><th className="px-5 py-3">Customer</th><th className="px-5 py-3">Items</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3">Status</th><th className="px-5 py-3 text-right">Total</th><th className="px-5 py-3" /></tr></thead>
-                <tbody>{pageRows.map(({ order, urgency }) => <tr key={order.id} className="border-t border-[#EEEAE0] hover:bg-[#FAF8F3]">
+              <table className="w-full min-w-[1040px] border-collapse text-sm">
+                <thead><tr className="bg-[#F7F4ED] text-left text-xs font-semibold uppercase tracking-[.06em] text-[#6B665C]"><th className="px-5 py-3">Order</th><th className="px-5 py-3">Customer</th><th className="px-5 py-3">Items</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Payment</th><th className="px-5 py-3" /></tr></thead>
+                <tbody>{pageRows.map(({ order, urgency }) => {
+                  const payment = paymentSummaryFor(order)
+                  return <tr key={order.id} className="border-t border-[#EEEAE0] hover:bg-[#FAF8F3]">
                   <td className="px-5 py-4"><Link className="font-semibold text-[#2F3A33] hover:underline" to={`/admin/orders/${encodeURIComponent(order.id)}`} state={{ from: listLocation }}>#{order.id}</Link><div className="mt-0.5 whitespace-nowrap text-xs text-[#6B665C]">{displayDate(order.createdAt)}</div></td>
                   <td className="px-5 py-4"><div className="max-w-48 truncate font-medium">{order.customer?.name || '—'}</div><div className="mt-0.5 whitespace-nowrap text-xs text-[#6B665C]">{phoneOf(order)}</div>{instagramOf(order) && <div className="max-w-48 truncate text-xs text-[#8A665F]">@{instagramOf(order)}</div>}</td>
-                  <td className="max-w-[300px] px-5 py-4">{itemTags(order.items).map((tag) => <span key={tag.label} className="mr-1 inline-block whitespace-nowrap rounded-full bg-[#EFEBE1] px-2.5 py-0.5 text-xs font-medium text-[#4A463E]">{tag.label}{tag.qty > 1 ? ` × ${tag.qty}` : ''}</span>)}</td>
+                  <td className="max-w-[260px] px-5 py-4">{itemTags(order.items).map((tag) => <span key={tag.label} className="mr-1 inline-block whitespace-nowrap rounded-full bg-[#EFEBE1] px-2.5 py-0.5 text-xs font-medium text-[#4A463E]">{tag.label}{tag.qty > 1 ? ` × ${tag.qty}` : ''}</span>)}</td>
                   <td className="px-5 py-4">{urgency.level === 'urgent' || urgency.level === 'overdue' ? <span className="inline-block whitespace-nowrap rounded-full bg-[#F6E3DF] px-3 py-1 text-xs font-semibold text-[#8F3A31]">{urgency.level === 'overdue' ? 'Overdue' : 'Urgent'}</span> : <span className="whitespace-nowrap text-[13px] text-[#6B665C]">{PENDING.includes(order.status) ? 'Standard' : '—'}</span>}</td>
-                  <td className="px-5 py-4"><StatusPill status={order.status} /></td><td className="whitespace-nowrap px-5 py-4 text-right font-medium">{formatPrice(order.total)}</td><td className="px-5 py-4 text-right"><Link className="inline-flex min-h-10 items-center justify-center rounded-[10px] border border-[#D9D4C7] bg-[#FDFCF9] px-3.5 text-[13px] font-medium text-[#2A2824] hover:bg-[#F1EEE6]" to={`/admin/orders/${encodeURIComponent(order.id)}`} state={{ from: listLocation }}>View</Link></td>
-                </tr>)}</tbody>
+                  <td className="px-5 py-4"><StatusPill status={order.status} /></td>
+                  <td className="whitespace-nowrap px-5 py-4">
+                    <div className="font-semibold text-[#2A2824]">{formatPrice(payment.total)}</div>
+                    <div className="mt-0.5 text-xs text-[#6B665C]">
+                      Adv: <span className={payment.verifiedAdvance > 0 ? 'font-semibold text-[#265828]' : ''}>{formatPrice(payment.verifiedAdvance)}</span> · Due: <span className="font-medium text-[#2A2824]">{formatPrice(payment.remainingDue)}</span>
+                    </div>
+                    <span className={`mt-1 inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${payment.meta.pill}`}>{payment.meta.label}</span>
+                  </td>
+                  <td className="px-5 py-4 text-right"><Link className="inline-flex min-h-10 items-center justify-center rounded-[10px] border border-[#D9D4C7] bg-[#FDFCF9] px-3.5 text-[13px] font-medium text-[#2A2824] hover:bg-[#F1EEE6]" to={`/admin/orders/${encodeURIComponent(order.id)}`} state={{ from: listLocation }}>View</Link></td>
+                </tr>})}</tbody>
               </table>
             </div>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EEEAE0] px-4 py-3.5 sm:px-5"><span className="text-xs text-[#6B665C]">Showing {first}–{last} of {matching.length} orders</span><div className="flex gap-2"><button type="button" disabled={page <= 1} onClick={() => set('page', String(page - 1), '1', false)} className="inline-flex min-h-11 items-center rounded-[10px] border border-[#D9D4C7] bg-[#FDFCF9] px-4 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-45">Previous</button><button type="button" disabled={page >= pages} onClick={() => set('page', String(page + 1), '1', false)} className="inline-flex min-h-11 items-center rounded-[10px] border border-[#D9D4C7] bg-[#FDFCF9] px-4 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-45">Next</button></div></footer>

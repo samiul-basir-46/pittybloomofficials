@@ -1,6 +1,6 @@
 import { CalendarDays, Info } from 'lucide-react'
 import { formatPrice } from '../../../shared/utils/format'
-import { Card, Field, Input, Notice } from '../components/FormField'
+import { Card, Field, Input } from '../components/FormField'
 import Calendar from '../components/Calendar'
 import { checkDate, longDate, orderingDay, rushSentence, toISO } from '../lib/pricing'
 

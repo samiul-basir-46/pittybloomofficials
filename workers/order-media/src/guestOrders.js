@@ -29,7 +29,7 @@ const DEFAULT_FRAME_OPTIONS = [
 
 const text = (value, max = 2000) => String(value ?? '').trim().slice(0, max)
 const safeName = (value) => text(value, 180).replace(/[\u0000-\u001f]/g, '')
-const json = (body, status, cors) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } })
+export const json = (body, status, cors) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors } })
 
 async function readLimitedBody(stream) {
   if (!stream) return new Uint8Array(0)
@@ -60,18 +60,21 @@ function decodeValue(value = {}) {
   if ('mapValue' in value) return decodeFields(value.mapValue.fields ?? {})
   return null
 }
-function decodeFields(fields = {}) { return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, decodeValue(value)])) }
+export function decodeFields(fields = {}) { return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, decodeValue(value)])) }
 function encodeValue(value) {
   if (value === null || value === undefined) return { nullValue: null }
   if (typeof value === 'string') return { stringValue: value }
   if (typeof value === 'boolean') return { booleanValue: value }
-  if (typeof value === 'number') return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return { nullValue: null }
+    return Number.isInteger(value) ? { integerValue: String(value) } : { doubleValue: value }
+  }
   if (Array.isArray(value)) return { arrayValue: { values: value.map(encodeValue) } }
   return { mapValue: { fields: encodeFields(value) } }
 }
-function encodeFields(value) { return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, encodeValue(entry)])) }
+export function encodeFields(value) { return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, encodeValue(entry)])) }
 
-const docsBase = (project) => `${FIRESTORE}/${encodeURIComponent(project)}/databases/(default)/documents`
+export const docsBase = (project) => `${FIRESTORE}/${encodeURIComponent(project)}/databases/(default)/documents`
 async function getFirestoreDoc(project, path) {
   const response = await fetch(`${docsBase(project)}/${path}`)
   if (response.status === 404) return null
@@ -248,8 +251,6 @@ function buildItem(input, config, photos, referenceFile) {
     const ownDesign = String(input.designId) === 'custom'
     const design = ownDesign ? { id: 'custom', name: 'My own design', image: '', custom: true } : designs.find((row) => row.id === String(input.designId))
     if (!design) throw new Error('Choose an available Photo Strip design.')
-    const packs = (Array.isArray(product.packs) ? product.packs : []).map((pack) => ({ pieces: Number(pack.pieces), price: Number(pack.price) })).filter((pack) => Number.isInteger(pack.pieces) && pack.pieces > 0 && Number.isFinite(pack.price) && pack.price > 0).sort((a, b) => a.pieces - b.pieces)
-    const priced = priceWithOffers(unitPrice, packs, quantity)
     return { kind: 'product', id: 'photo-strip', name: product.name || 'Photo Strip', image: design.image || product.image || '', optionLabel: `${quantity} strip${quantity === 1 ? '' : 's'}${ownDesign ? ' · Own design' : design.name ? ` · ${design.name}` : ''}`, design: { id: design.id, name: text(design.name, 100), image: design.image, ...(ownDesign ? { custom: true } : {}) }, qty: quantity, price: unitPrice, note: notes, meta: { photoStripDesignId: design.id, photoStripQuantity: quantity }, photos: { count: photos.length, files: photos, names: photos.map((file) => file.name) } }
   }
   if (input.type === 'frame') {
@@ -311,7 +312,7 @@ function buildItem(input, config, photos, referenceFile) {
     const right = text(input.rightNote, 300)
     if (photos.length > 6) throw new Error('A Gift Card can have up to 6 photos.')
     const details = [{ label: 'Size', value: `${size.label} (${size.cm})` }, ...(from ? [{ label: 'From', value: from }] : []), { label: 'Letter', value: letter }, ...(left ? [{ label: 'Left side note', value: left }] : []), ...(right ? [{ label: 'Right side note', value: right }] : [])]
-    return { kind: 'gift-card', id: gift.id, name: gift.title || card.title, image: gift.image || '', optionLabel: size.label, qty: 1, price: unitPrice, meta: { size: size.id }, details, ...(photos.length ? { photos: { count: photos.length, files: photos, names: photos.map((file) => file.name) } } : {}) }
+    return { kind: 'gift-card', id: gift.id, name: gift.title || card.title, image: gift.image || '', optionLabel: size.label, qty: 1, price: unitPrice, ...(notes ? { note: notes } : {}), meta: { size: size.id }, details, ...(photos.length ? { photos: { count: photos.length, files: photos, names: photos.map((file) => file.name) } } : {}) }
   }
   if (input.type === 'wish-card') {
     const wish = config.wishCards?.find((row) => row.id === String(input.productId)) ?? config.wishCards?.[0]
@@ -344,20 +345,85 @@ function bdShortDate(date = new Date()) {
 }
 function firestoreDoc(data) { return { fields: encodeFields(data) } }
 
-async function createOrder(env, order, project, orderId) {
-  const collection = `${docsBase(project)}/orders?documentId=${encodeURIComponent(orderId)}`
-  const response = await fetch(collection, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(firestoreDoc(order)) })
-  if (response.ok) return { order, created: true }
-  if (response.status === 409 || response.status === 400) {
-    const existing = await fetch(`${docsBase(project)}/orders/${encodeURIComponent(orderId)}`)
-    if (existing.ok) {
-      const saved = decodeFields((await existing.json()).fields ?? {})
-      if (saved.submissionKey === order.submissionKey) return { order: saved, created: false }
+async function findOrderBySubmissionKey(project, submissionKey) {
+  try {
+    const response = await fetch(`${docsBase(project)}:runQuery`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'orders' }],
+          where: { fieldFilter: { field: { fieldPath: 'submissionKey' }, op: 'EQUAL', value: { stringValue: submissionKey } } },
+          limit: 1,
+        },
+      }),
+    })
+    if (!response.ok) return null
+    const rows = await response.json()
+    const doc = (Array.isArray(rows) ? rows : []).find((row) => row?.document)?.document
+    return doc ? decodeFields(doc.fields ?? {}) : null
+  } catch { return null }
+}
+
+async function nextGuestSerial(project, day) {
+  const prefix = `PB-${day}-G`
+  const endPrefix = `PB-${day}-H`
+  const docRoot = `projects/${project}/databases/(default)/documents/orders`
+  try {
+    const response = await fetch(`${docsBase(project)}:runQuery`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: 'orders' }],
+          where: {
+            compositeFilter: {
+              op: 'AND',
+              filters: [
+                { fieldFilter: { field: { fieldPath: '__name__' }, op: 'GREATER_THAN_OR_EQUAL', value: { referenceValue: `${docRoot}/${prefix}` } } },
+                { fieldFilter: { field: { fieldPath: '__name__' }, op: 'LESS_THAN', value: { referenceValue: `${docRoot}/${endPrefix}` } } },
+              ],
+            },
+          },
+          select: { fields: [{ fieldPath: 'id' }] },
+        },
+      }),
+    })
+    if (!response.ok) return 1
+    const rows = await response.json()
+    const pattern = new RegExp(`^PB-${day}-G(\\d+)$`)
+    let highest = 0
+    for (const row of Array.isArray(rows) ? rows : []) {
+      const name = row?.document?.name?.split('/').pop() || decodeFields(row?.document?.fields ?? {}).id || ''
+      const match = String(name).match(pattern)
+      if (match) highest = Math.max(highest, Number(match[1]) || 0)
     }
+    return highest + 1
+  } catch { return 1 }
+}
+
+async function createOrder(baseOrder, project, day) {
+  const existingByKey = await findOrderBySubmissionKey(project, baseOrder.submissionKey)
+  if (existingByKey) return { order: existingByKey, created: false }
+
+  const startSerial = await nextGuestSerial(project, day)
+  for (let attempt = 0; attempt < 25; attempt += 1) {
+    const orderId = `PB-${day}-G${String(startSerial + attempt).padStart(2, '0')}`
+    const order = { ...baseOrder, id: orderId }
+    const collection = `${docsBase(project)}/orders?documentId=${encodeURIComponent(orderId)}`
+    const response = await fetch(collection, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(firestoreDoc(order)) })
+    if (response.ok) return { order, created: true }
+    if (response.status === 409) {
+      const existing = await fetch(`${docsBase(project)}/orders/${encodeURIComponent(orderId)}`)
+      if (existing.ok) {
+        const saved = decodeFields((await existing.json()).fields ?? {})
+        if (saved.submissionKey === baseOrder.submissionKey) return { order: saved, created: false }
+      }
+      continue
+    }
+    const problem = await response.json().catch(() => null)
+    console.error('Guest order save failed', response.status, problem?.error?.status)
+    throw new Error('We could not save your order right now. Please retry in a moment.')
   }
-  const problem = await response.json().catch(() => null)
-  console.error('Guest order save failed', response.status, problem?.error?.status)
-  throw new Error('We could not save your order right now. Please retry in a moment.')
+  throw new Error('We could not assign an order number right now. Please retry in a moment.')
 }
 
 export async function handleGuestOrder(request, env, cors) {
@@ -365,6 +431,7 @@ export async function handleGuestOrder(request, env, cors) {
   if (contentLength > 1024 * 1024) return json({ error: 'The order details are too large.' }, 413, cors)
   let input
   try { input = await request.json() } catch { return json({ error: 'Order details are not valid JSON.' }, 400, cors) }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return json({ error: 'Order details are not valid JSON.' }, 400, cors)
   const submissionKey = String(input.submissionKey ?? '')
   if (!SAFE_ID.test(submissionKey)) return json({ error: 'Please refresh the order form and try again.' }, 400, cors)
   try {
@@ -389,7 +456,6 @@ export async function handleGuestOrder(request, env, cors) {
     if (!project) throw new Error('Order storage is not configured. Please contact us on WhatsApp.')
     const config = await trustedCatalog(project)
     if (offset < minimumDeliveryOffset({ area, now })) throw new Error('The selected delivery date is too soon for these products. Choose a later date.')
-    const mediaRows = []
     const orderItems = []
     const itemCounts = new Map()
     const frameGroupSizes = new Map()
@@ -414,9 +480,8 @@ export async function handleGuestOrder(request, env, cors) {
         if (sizeCount > Number(card.maxQuantity || 20)) throw new Error('A frame size has too many individual frames. Please reduce the quantity.')
         frameSizeCounts.set(optionId, sizeCount)
       }
-      const photos = await verifyMedia(env, submissionKey, item.photos ?? [], item.type === 'polaroids' ? false : false)
+      const photos = await verifyMedia(env, submissionKey, item.photos ?? [], item.type === 'gift-card')
       const reference = item.type === 'frame' ? null : await verifyReference(env, submissionKey, item.referenceFile)
-      mediaRows.push(...photos, ...(reference ? [reference] : []))
       orderItems.push(buildItem(item, config, photos, reference))
     }
     const photoStripItems = orderItems.filter((item) => Number(item.meta?.photoStripQuantity) > 0)
@@ -447,11 +512,16 @@ export async function handleGuestOrder(request, env, cors) {
     const otherTotal = orderItems.filter((item) => item.kind !== 'magazine').reduce((sum, item) => sum + item.price * item.qty, 0)
     const productSubtotal = magazineTotal + otherTotal
     const displayDate = new Date(`${date}T12:00:00+06:00`).toLocaleDateString('en-GB', { timeZone: 'Asia/Dhaka', day: 'numeric', month: 'long', year: 'numeric' })
-    const idHash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(submissionKey)))].map((byte) => byte.toString(16).padStart(2, '0')).join('').slice(0, 10).toUpperCase()
-    const id = `PB-${bdShortDate()}-${idHash}`
-    const createdAt = new Date().toISOString()
+    const day = bdShortDate(now)
+    const createdAt = now.toISOString()
+    const totalAmount = productSubtotal + standardCharge + rushCharge
+    const rawAdvance = Math.round(totalAmount * 0.3)
+    const roundedAdvance = Math.round(rawAdvance / 10) * 10
+    const advanceRequired = orderItems.some((item) => item.kind === 'magazine')
+      ? Math.min(Math.round(totalAmount), roundedAdvance > 0 ? roundedAdvance : Math.min(Math.round(totalAmount), 10))
+      : 0
     const order = {
-      id, createdAt, status: 'New', source: 'Manual guest order', submissionKey,
+      id: '', createdAt, status: 'New', source: 'Manual guest order', submissionKey,
       customer: {
         name: orderName, phone: whatsapp, whatsapp, instagram: `@${instagram}`,
         address: `${address}, ${city}`, recipient, deliveryPhone: phone,
@@ -460,10 +530,12 @@ export async function handleGuestOrder(request, env, cors) {
       items: orderItems, magazineTotal, addonTotal: 0, otherTotal,
       delivery: `${labelArea(area)} · ${displayDate}`,
       deliveryInfo: { location: area, locationLabel: labelArea(area), city, date, phone, recipient, address, daysAhead: offset, standardCharge, rushCharge },
-      deliveryCharge: standardCharge, rushCharge, total: productSubtotal + standardCharge + rushCharge,
+      deliveryCharge: standardCharge, rushCharge, total: totalAmount,
+      advanceRequired, advancePaid: 0, remainingDue: totalAmount,
+      paymentStatus: 'not_submitted',
       orderType: 'manual-multi-product',
     }
-    const saved = await createOrder(env, order, project, id)
+    const saved = await createOrder(order, project, day)
     return json({ order: saved.order }, saved.created ? 201 : 200, cors)
   } catch (error) {
     return json({ error: text(error.message || 'We could not validate this order.', 240) }, 400, cors)
@@ -472,7 +544,9 @@ export async function handleGuestOrder(request, env, cors) {
 
 function validSignature(type, body) {
   const ascii = (start, end) => new TextDecoder().decode(body.slice(start, end))
-  const brand = ascii(8, 12)
+  const brands = body.length >= 12
+    ? [ascii(8, 12), ascii(16, 20), ascii(20, 24), ascii(24, 28), ascii(28, 32)]
+    : []
   return type === 'image/jpeg' ? body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff
     : type === 'image/png' ? body[0] === 0x89 && ascii(1, 4) === 'PNG'
       : type === 'image/webp' ? ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP'
@@ -480,7 +554,7 @@ function validSignature(type, body) {
           : type === 'image/bmp' ? ascii(0, 2) === 'BM'
             : type === 'image/tiff' ? (ascii(0, 2) === 'II' && body[2] === 42 && body[3] === 0) || (ascii(0, 2) === 'MM' && body[2] === 0 && body[3] === 42)
               : ['image/heic', 'image/heif', 'image/avif'].includes(type) && body.length >= 12 && ascii(4, 8) === 'ftyp'
-                && ['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1', 'avif', 'avis'].includes(brand)
+                && brands.some((brand) => ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1', 'miaf', 'avif', 'avis'].includes(brand))
 }
 
 export async function handleGuestMedia(request, env, url, cors) {
@@ -515,7 +589,7 @@ export async function handleGuestMedia(request, env, url, cors) {
     }
     return json({ key, size, type }, 201, cors)
   }
-  if (request.method === 'GET') {
+  if (request.method === 'GET' && url.pathname === '/guest-media') {
     const key = url.searchParams.get('key') || ''
     if (!/^manual-orders\/[a-f0-9]{32}\/[a-f0-9]{32}$/i.test(key)) return json({ error: 'Photo not found.' }, 404, cors)
     const object = await env.MEDIA_BUCKET.get(key)

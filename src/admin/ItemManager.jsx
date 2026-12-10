@@ -41,6 +41,7 @@ export default function ItemManager({ title, api, fields, blank, label, columns 
 
   const submit = async (e) => {
     e.preventDefault()
+    if (saving) return
     let item = form.item
     // Sections can add their own rules (for example page limits). A message stops the save.
     const message = validate ? await validate(item, { items, isNew: form.isNew }) : ''
@@ -86,9 +87,13 @@ export default function ItemManager({ title, api, fields, blank, label, columns 
 
   const remove = async (item) => {
     if (!window.confirm(`Delete "${label(item)}"?`)) return
-    await api.remove(item.id)
-    setToast('Deleted')
-    reload()
+    try {
+      await api.remove(item.id)
+      setToast('Deleted')
+      reload()
+    } catch (error) {
+      setProblem(error instanceof Error ? error.message : 'Could not delete this item.')
+    }
   }
 
   return (

@@ -1,5 +1,5 @@
 import { AlertCircle, Copy } from 'lucide-react'
-import { Card, Field, Input, Notice, controlClass } from '../components/FormField'
+import { Card, Input, Notice, controlClass } from '../components/FormField'
 import { copyTitle } from '../lib/copies'
 
 export default function CustomizeStep({ ctx }) {

@@ -1,5 +1,5 @@
 import { adminDb, db, firebaseConfigured } from './firebaseClient'
-import { collection, deleteDoc, doc, getDoc, getDocs, query, where, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, query, where, writeBatch } from 'firebase/firestore'
 
 const PREFIX = 'pb:'
 const CONTENT = 'contentData'
@@ -19,8 +19,10 @@ async function cloudGet(key, seed) {
     if (!meta.exists()) {
       const legacy = localRead(key, null)
       if (legacy) {
-        await cloudSet(key, legacy)
-        localStorage.removeItem(PREFIX + key)
+        try {
+          await cloudSet(key, legacy)
+          localStorage.removeItem(PREFIX + key)
+        } catch { /* visitors may lack write access; return local fallback safely */ }
         return legacy
       }
       return seed
@@ -32,8 +34,10 @@ async function cloudGet(key, seed) {
   if (snapshot.exists()) return snapshot.data().value
   const legacy = localRead(key, null)
   if (legacy) {
-    await cloudSet(key, legacy)
-    localStorage.removeItem(PREFIX + key)
+    try {
+      await cloudSet(key, legacy)
+      localStorage.removeItem(PREFIX + key)
+    } catch { /* visitors may lack write access; return local fallback safely */ }
     return legacy
   }
   return seed

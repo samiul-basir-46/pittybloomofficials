@@ -59,10 +59,12 @@ const IMAGE_MIME_BY_EXTENSION = {
 }
 export const ORDER_IMAGE_TYPES = new Set(Object.values(IMAGE_MIME_BY_EXTENSION))
 export const orderImageType = (file) => {
-  const type = String(file?.type || '').toLowerCase().split(';')[0]
+  const type = String(file?.type || '').toLowerCase().split(';')[0].trim()
   if (ORDER_IMAGE_TYPES.has(type)) return type
   const extension = String(file?.name || '').split('.').pop()?.toLowerCase()
-  return Object.hasOwn(IMAGE_MIME_BY_EXTENSION, extension) ? IMAGE_MIME_BY_EXTENSION[extension] : ''
+  return extension && Object.prototype.hasOwnProperty.call(IMAGE_MIME_BY_EXTENSION, extension)
+    ? IMAGE_MIME_BY_EXTENSION[extension]
+    : ''
 }
 export const detectOrderImageType = async (file) => {
   let bytes
@@ -78,9 +80,9 @@ export const detectOrderImageType = async (file) => {
   if (ascii(4, 8) === 'ftyp') {
     const brands = [ascii(8, 12), ascii(16, 20), ascii(20, 24), ascii(24, 28), ascii(28, 32)]
     if (brands.some((brand) => ['avif', 'avis'].includes(brand))) return 'image/avif'
-    if (brands.some((brand) => ['heic', 'heix', 'hevc', 'hevx', 'mif1', 'msf1'].includes(brand))) return 'image/heic'
+    if (brands.some((brand) => ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1', 'miaf'].includes(brand))) return 'image/heic'
   }
   return orderImageType(file)
 }
-export const validUpload = (file, maxSize = 100 * 1024 * 1024) =>
-  Boolean(orderImageType(file)) && file.size > 0 && file.size <= maxSize
+export const validUpload = (file, maxSize = 100 * 1024 * 1024, detectedType = '') =>
+  Boolean(detectedType || orderImageType(file)) && file.size > 0 && file.size <= maxSize

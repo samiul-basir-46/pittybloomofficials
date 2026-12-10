@@ -11,6 +11,7 @@ import { useCart } from '../../shared/context/CartContext'
 import { buildOrder } from '../../shared/utils/orders'
 import { parseOptions } from '../../shared/utils/options'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
+import OrderConfirmationNotes from '../../shared/ui/OrderConfirmationNotes'
 import { formatPrice } from '../../shared/utils/format'
 import { deliveryFee, orderImageType } from '../../shared/utils/manualOrderRules'
 import { inputClass } from '../../admin/classes'
@@ -74,7 +75,7 @@ function FramePiece({ pieceKey, index, total, designs, designId, quantity, onQua
     <div className="mt-5 min-w-0 max-w-full">
       <p className="text-sm font-semibold">{designId === CUSTOM_DESIGN.id ? 'Your design' : 'Photos for'} {total > 1 ? `frame #${index + 1}` : 'your frame'} <span className="text-red-600">*</span></p>
       <p className="mt-0.5 text-xs text-ink/60">{designId === CUSTOM_DESIGN.id ? 'Upload your design. We print it exactly as it is.' : 'Photos in this group repeat for the quantity above. Add another setup for a different design or photos.'}</p>
-      <input ref={input} type="file" accept="image/*" multiple className="sr-only" onChange={(event) => { onPhotos(Array.from(event.target.files ?? [])); event.target.value = '' }} />
+      <input ref={input} type="file" accept="image/*,.heic,.heif" multiple className="sr-only" onChange={(event) => { onPhotos(Array.from(event.target.files ?? [])); event.target.value = '' }} />
       {photos.length > 0 && <div className="mt-3 flex gap-2 overflow-x-auto pb-2">
         {photos.map((photo) => <div key={photo.id} className="relative w-16 shrink-0 overflow-hidden rounded-lg border border-sand bg-cream sm:w-[72px]">
           {photo.url && <img src={photo.url} alt={photo.name} className="aspect-square w-full object-cover" />}
@@ -269,11 +270,11 @@ export default function FrameOrderPage() {
 
   return <div className="min-h-screen bg-cream pb-16 pt-6 sm:pt-10">
     <Container>
-      {placedOrder ? <section className="mx-auto mt-12 max-w-xl rounded-3xl border border-sand bg-white p-8 text-center shadow-sm">
+      {placedOrder ? <section className="mx-auto mt-12 max-w-xl rounded-3xl border border-sand bg-white p-6 text-center shadow-sm sm:p-8">
         <CheckCircle2 className="mx-auto text-green-600" size={44} />
-        <h1 className="mt-4 font-serif text-3xl">Your frame order is confirmed</h1>
-        <p className="mt-2 text-sm text-ink/60">Order ID: <strong className="text-ink">{placedOrder.id}</strong>. We’ll contact you to confirm delivery and payment.</p>
-        
+        <h1 className="mt-4 font-serif text-3xl">Your frame order has been placed</h1>
+        <p className="mt-2 text-sm text-ink/60">Order ID: <strong className="text-ink">{placedOrder.id}</strong></p>
+        <OrderConfirmationNotes order={placedOrder} total={placedOrder.total} showAdvance={false} showDraftNotice={false} className="mt-5" />
         <InvoiceButton order={placedOrder} className="mt-6 justify-center" />
         <Button className="mt-6" onClick={() => navigate('/account')}>View my orders</Button>
       </section> : <>

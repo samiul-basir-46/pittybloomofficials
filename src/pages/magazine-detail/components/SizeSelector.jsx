@@ -60,8 +60,8 @@ export default function SizeSelector({ sizes, formats, value, onChange }) {
           )
         })}
       </div>
-      {previewOpen && <div role="dialog" aria-modal="true" aria-labelledby="size-preview-title" onClick={() => setPreviewOpen(false)} className="fixed inset-0 z-[90] grid place-items-center bg-black/50 p-4">
-        <section onClick={(event) => event.stopPropagation()} className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-sand bg-[#fffdfc] p-5 shadow-2xl sm:p-7">
+      {previewOpen && <div role="dialog" aria-modal="true" aria-labelledby="size-preview-title" onClick={() => setPreviewOpen(false)} className="fixed inset-0 z-[90] grid cursor-pointer place-items-center bg-black/50 p-4">
+        <section onClick={(event) => event.stopPropagation()} className="max-h-[92dvh] w-full max-w-2xl cursor-default overflow-y-auto overscroll-contain rounded-2xl border border-sand bg-[#fffdfc] p-5 shadow-2xl sm:p-7">
           <div className="flex items-start justify-between gap-4">
             <div><p className="text-[10px] font-bold uppercase tracking-[.2em] text-brand/55">Magazine sizes</p><h2 id="size-preview-title" className="mt-1 font-serif text-2xl text-brand sm:text-3xl">Compare A4 and A5</h2></div>
             <button type="button" aria-label="Close size preview" onClick={() => setPreviewOpen(false)} className="grid size-9 shrink-0 place-items-center rounded-full text-xl text-ink/55 hover:bg-cream">×</button>

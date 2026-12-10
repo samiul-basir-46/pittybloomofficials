@@ -1,9 +1,20 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut } from 'firebase/auth'
-import { auth, firebaseConfigured, googleProvider } from '../services/firebaseClient'
+import {
+  getRedirectResult,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+} from 'firebase/auth'
+import { auth, firebaseConfigured, googleProvider, isIOS } from '../services/firebaseClient'
 
 const AuthContext = createContext(null)
 const ADMIN_EMAILS = new Set((import.meta.env.VITE_ADMIN_EMAILS || '').split(',').map((email) => email.trim().toLowerCase()).filter(Boolean))
+const POPUP_FALLBACK_CODES = new Set([
+  'auth/popup-blocked',
+  'auth/operation-not-supported-in-this-environment',
+])
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -12,11 +23,11 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     if (!firebaseConfigured) return
     let active = true
-    const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+    // Complete any pending Google redirect login (used automatically when iOS Safari blocks popups).
+    getRedirectResult(auth).catch(() => {})
+    const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       if (!active) return
-      setLoading(true)
       setUser(nextUser)
-      if (!nextUser) { setLoading(false); return }
       setLoading(false)
     })
     return () => { active = false; unsubscribe() }
@@ -29,7 +40,19 @@ export function AuthProvider({ children }) {
       if (!firebaseConfigured) throw new Error('Firebase config is missing. Add the VITE_FIREBASE_* values to .env.')
       return signInWithEmailAndPassword(auth, email.trim(), password)
     },
-    signInWithGoogle: async () => { if (!firebaseConfigured) throw new Error('Firebase config is missing. Add the VITE_FIREBASE_* values to .env.') ; return signInWithPopup(auth, googleProvider) },
+    signInWithGoogle: async () => {
+      if (!firebaseConfigured) throw new Error('Firebase config is missing. Add the VITE_FIREBASE_* values to .env.')
+      try {
+        return await signInWithPopup(auth, googleProvider)
+      } catch (error) {
+        const shouldRedirect = POPUP_FALLBACK_CODES.has(error?.code)
+          || (isIOS && error?.code === 'auth/cancelled-popup-request')
+        if (shouldRedirect) {
+          return signInWithRedirect(auth, googleProvider)
+        }
+        throw error
+      }
+    },
     signOut: async () => { if (firebaseConfigured) await signOut(auth) },
   }), [user, loading, isAdmin])
 

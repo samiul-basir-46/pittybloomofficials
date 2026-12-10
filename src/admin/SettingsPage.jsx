@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Check, Plus, Trash2 } from 'lucide-react'
 import Button from '../shared/ui/Button'
 import Field from './Field'
@@ -170,6 +171,12 @@ export default function SettingsPage() {
         <Field label="Note shown in the cart" type="textarea" rows={3} value={form.deliveryNote} onChange={set('deliveryNote')} />
       </Group>
 
+      <Group title="Advance payment methods" hint="Configure bKash, Nagad, additional payment accounts, and instructions from the dedicated settings page.">
+        <Link to="/admin/advance-payment-settings" className="inline-flex min-h-10 items-center rounded-xl border border-brand/30 px-4 text-sm font-semibold text-brand hover:bg-cream">
+          Open Advance Payment Settings →
+        </Link>
+      </Group>
+
       <Group title="Footer & contact">
         <Field label="Footer text" type="textarea" rows={3} value={form.blurb} onChange={set('blurb')} />
         <Field label="Email" type="email" value={form.email} onChange={set('email')} />
@@ -178,7 +185,7 @@ export default function SettingsPage() {
         <Field label="Facebook link" value={form.facebookUrl} onChange={set('facebookUrl')} />
       </Group>
 
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-white/95 px-5 py-3 md:left-64">
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-white/95 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:left-64">
         <div className="mx-auto flex max-w-4xl items-center gap-4">
           <Button type="submit" size="sm" disabled={saving || !dirty}>
             {saving ? 'Saving…' : 'Save changes'}

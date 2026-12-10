@@ -25,6 +25,8 @@ import PhotoStripPage from './pages/photo-strip/PhotoStripPage'
 import PhotoStripOrderPage from './pages/photo-strip/PhotoStripOrderPage'
 import CartPage from './pages/cart/CartPage'
 import AccountPage from './pages/account/AccountPage'
+import TrackOrderPage from './pages/track-order/TrackOrderPage'
+import AdvancePaymentPage from './pages/advance-payment/AdvancePaymentPage'
 import ProductPage from './pages/products/ProductPage'
 import NotFoundPage from './pages/not-found/NotFoundPage'
 const AdminLayout = lazy(() => import('./admin/AdminLayout'))
@@ -32,6 +34,8 @@ const Dashboard = lazy(() => import('./admin/Dashboard'))
 const ItemManager = lazy(() => import('./admin/ItemManager'))
 const SettingsPage = lazy(() => import('./admin/SettingsPage'))
 const OrdersPage = lazy(() => import('./admin/OrdersPage'))
+const AdvancePaymentsPage = lazy(() => import('./admin/AdvancePaymentsPage'))
+const AdvancePaymentSettingsPage = lazy(() => import('./admin/AdvancePaymentSettingsPage'))
 const RevenuePage = lazy(() => import('./admin/RevenuePage'))
 const OrderDetailPage = lazy(() => import('./admin/OrderDetailPage'))
 import OrderDetailsPage from './pages/order-details/OrderDetailsPage'
@@ -101,6 +105,12 @@ export default function App() {
 
           <Route path="cart" element={<CartPage />} />
           <Route path="account" element={<AccountPage />} />
+          <Route path="track-order" element={<TrackOrderPage />} />
+          <Route path="track-order/:orderId" element={<TrackOrderPage />} />
+          <Route path="track" element={<Navigate to="/track-order" replace />} />
+          <Route path="advance-payment" element={<AdvancePaymentPage />} />
+          <Route path="advance-payment/:orderId" element={<AdvancePaymentPage />} />
+          <Route path="submit-payment" element={<Navigate to="/advance-payment" replace />} />
           <Route path="faq" element={<FaqPage />} />
           <Route path="policies/:id" element={<PolicyPage />} />
           <Route path="*" element={<NotFoundPage />} />
@@ -112,6 +122,8 @@ export default function App() {
             <Route key={s.path} path={s.path} element={<ItemManager key={s.path} {...s} />} />
           ))}
           <Route path="orders" element={<OrdersPage />} />
+          <Route path="advance-payments" element={<AdvancePaymentsPage />} />
+          <Route path="advance-payment-settings" element={<AdvancePaymentSettingsPage />} />
           <Route path="completed-orders" element={<OrdersPage fixedView="completed" />} />
           <Route path="revenue" element={<RevenuePage />} />
           <Route path="cancelled-orders" element={<OrdersPage fixedView="cancelled" />} />

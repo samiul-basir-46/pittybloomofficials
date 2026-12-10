@@ -10,6 +10,7 @@ import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
 import { buildOrder } from '../../shared/utils/orders'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
+import OrderConfirmationNotes from '../../shared/ui/OrderConfirmationNotes'
 import { formatPrice } from '../../shared/utils/format'
 import { inputClass } from '../../admin/classes'
 import { cleanInstagram, instagramProblem } from '../order/lib/validation'
@@ -85,11 +86,11 @@ export default function GiftCardOrderPage() {
   const Counter = ({ value, max }) => <span className={`text-xs tabular-nums ${value >= max ? 'text-red-600' : 'text-ink/45'}`}>{value} / {max}</span>
 
   return <div className="min-h-screen bg-cream pb-16 pt-6 sm:pt-10"><Container>
-    {placedOrder ? <section className="mx-auto mt-12 max-w-xl rounded-3xl border border-sand bg-white p-8 text-center shadow-sm">
+    {placedOrder ? <section className="mx-auto mt-12 max-w-xl rounded-3xl border border-sand bg-white p-6 text-center shadow-sm sm:p-8">
       <CheckCircle2 className="mx-auto text-green-600" size={44} />
-      <h1 className="mt-4 font-serif text-3xl">Your order is confirmed</h1>
-      <p className="mt-2 text-sm text-ink/60">Order ID: <strong className="text-ink">{placedOrder.id}</strong>. We’ll contact you to confirm delivery and payment.</p>
-      
+      <h1 className="mt-4 font-serif text-3xl">Your order has been placed</h1>
+      <p className="mt-2 text-sm text-ink/60">Order ID: <strong className="text-ink">{placedOrder.id}</strong></p>
+      <OrderConfirmationNotes order={placedOrder} total={placedOrder.total} showAdvance={false} showDraftNotice={false} className="mt-5" />
       <InvoiceButton order={placedOrder} className="mt-6 justify-center" />
       <Button className="mt-6" onClick={() => navigate('/account')}>View my orders</Button>
     </section> : <>

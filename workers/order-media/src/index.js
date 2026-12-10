@@ -1,5 +1,6 @@
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'
 import { handleGuestMedia, handleGuestOrder } from './guestOrders.js'
+import { handleAdvancePaymentSubmit } from './advancePayments.js'
 let cachedJwks = null
 let cachedJwksAt = 0
 
@@ -7,8 +8,11 @@ const json = (body, status, cors = {}) => new Response(JSON.stringify(body), {
   status,
   headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors },
 })
-const decode = (value) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))))
-const bytes = (value) => Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0))
+const bytes = (value) => {
+  const padded = value.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(value.length / 4) * 4, '=')
+  return Uint8Array.from(atob(padded), (c) => c.charCodeAt(0))
+}
+const decode = (value) => JSON.parse(new TextDecoder().decode(bytes(value)))
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 const MAX_ORDER_PHOTO_BYTES = 100 * 1024 * 1024 // customer order photos are stored exactly as uploaded
 
@@ -103,6 +107,7 @@ export default {
     if (!cors) return json({ error: 'Origin is not allowed.' }, 403)
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
     if (url.pathname === '/guest-orders' && request.method === 'POST') return handleGuestOrder(request, env, cors)
+    if (url.pathname === '/advance-payments' && request.method === 'POST') return handleAdvancePaymentSubmit(request, env, cors)
     const manualCardImage = url.pathname.match(/^\/manual-order-cards\/(polaroids|frames|miniMagazines|magazines|songBooks)$/)
     if (manualCardImage && request.method === 'GET') {
       const object = await env.MEDIA_BUCKET.get(`manual-order-cards/${manualCardImage[1]}`)
@@ -196,6 +201,40 @@ export default {
     if (!claims && !authlessAdminRoute) return json({ error: 'A valid Firebase sign-in is required.' }, 401, cors)
     if (isBookManagementRoute && !await hasAdminRole(request, env, claims)) return json({ error: 'Admin access is required to manage book previews.' }, 403, cors)
 
+    if (request.method === 'GET' && /^\/steadfast\/fraud-check\/[0-9+\-\s]{10,20}$/.test(url.pathname)) {
+      if (!await hasAdminRole(request, env, claims)) return json({ error: 'Admin access is required to run fraud checks.' }, 403, cors)
+      if (!env.STEADFAST_API_KEY || !env.STEADFAST_SECRET_KEY) {
+        return json({ error: 'Steadfast API credentials are not configured on the media Worker.' }, 503, cors)
+      }
+      const rawPhone = decodeURIComponent(url.pathname.slice('/steadfast/fraud-check/'.length)).replace(/[^\d]/g, '')
+      const phone = rawPhone.startsWith('8801') && rawPhone.length === 13 ? `0${rawPhone.slice(3)}` : rawPhone
+      if (!/^01[3-9]\d{8}$/.test(phone)) {
+        return json({ error: 'Enter a valid 11-digit Bangladesh mobile number (01XXXXXXXXX).' }, 400, cors)
+      }
+      let courierResponse
+      try {
+        courierResponse = await fetch(`https://portal.packzy.com/api/v1/fraud_check/score/${phone}`, {
+          method: 'GET',
+          headers: {
+            'Content-Type': 'application/json',
+            'api-key': env.STEADFAST_API_KEY,
+            'secret-key': env.STEADFAST_SECRET_KEY,
+          },
+        })
+      } catch (error) {
+        console.error('Steadfast fraud check failed', error)
+        return json({ error: 'Could not connect to Steadfast for fraud check. Please retry.' }, 502, cors)
+      }
+      const result = await courierResponse.json().catch(() => ({}))
+      if (!courierResponse.ok || (result.status != null && result.status !== 200)) {
+        const message = typeof result.message === 'string' && result.message.trim()
+          ? result.message.trim()
+          : `Steadfast fraud check failed (HTTP ${courierResponse.status}).`
+        return json({ error: message.slice(0, 300) }, 502, cors)
+      }
+      return json(result, 200, cors)
+    }
+
     if (request.method === 'POST' && url.pathname === '/steadfast/dispatch') {
       if (claims && !await hasAdminRole(request, env, claims)) return json({ error: 'Admin access is required to dispatch orders.' }, 403, cors)
       if (!env.STEADFAST_API_KEY || !env.STEADFAST_SECRET_KEY) {
@@ -203,6 +242,7 @@ export default {
       }
       let input
       try { input = await request.json() } catch { return json({ error: 'Invalid dispatch details.' }, 400, cors) }
+      if (!input || typeof input !== 'object' || Array.isArray(input)) return json({ error: 'Invalid dispatch details.' }, 400, cors)
       const invoice = String(input.invoice || '').trim().slice(0, 80)
       const recipientName = String(input.recipient_name || '').trim().slice(0, 100)
       const rawPhone = String(input.recipient_phone || '').replace(/[^\d]/g, '')
@@ -213,6 +253,7 @@ export default {
         return json({ error: 'Enter a valid recipient name, phone, address, and COD amount.' }, 400, cors)
       }
       const rawAlternativePhone = String(input.alternative_phone || '').replace(/[^\d]/g, '')
+      const itemDescription = String(input.item_description || '').trim().slice(0, 200)
       const payload = {
         invoice,
         recipient_name: recipientName,
@@ -221,7 +262,7 @@ export default {
         cod_amount: String(Math.round(codAmount)),
         recipient_email: String(input.recipient_email || '').trim().slice(0, 180),
         alternative_phone: rawAlternativePhone.startsWith('8801') && rawAlternativePhone.length === 13 ? `0${rawAlternativePhone.slice(3)}` : rawAlternativePhone.slice(0, 20),
-        item_description: String(input.item_description || 'Customized magazine order').trim().slice(0, 200),
+        ...(itemDescription ? { item_description: itemDescription } : {}),
         note: String(input.note || '').trim().slice(0, 250),
       }
       let courierResponse
@@ -278,6 +319,7 @@ export default {
     if (request.method === 'PUT' && manifestPath) {
       let manifest
       try { manifest = await request.json() } catch { return json({ error: 'Invalid book details.' }, 400, cors) }
+      if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return json({ error: 'Invalid book details.' }, 400, cors)
       if (!Number.isInteger(manifest.pageCount) || manifest.pageCount < 1
         || !Number.isFinite(manifest.ratio) || manifest.ratio <= 0) return json({ error: 'Invalid book details.' }, 400, cors)
       const record = {
@@ -356,7 +398,8 @@ export default {
 
     const uploadSource = url.pathname.match(/^\/books\/(book-[a-z0-9-]{8,80})\/source$/)
     if (request.method === 'PUT' && uploadSource) {
-      if (request.headers.get('Content-Type') !== 'application/pdf') return json({ error: 'An original PDF file is required.' }, 415, cors)
+      const pdfType = (request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase()
+      if (pdfType !== 'application/pdf') return json({ error: 'An original PDF file is required.' }, 415, cors)
       if (!request.body) return json({ error: 'The PDF file is empty.' }, 400, cors)
       try {
         await env.MEDIA_BUCKET.put(`books/${uploadSource[1]}/source.pdf`, request.body, {
@@ -372,7 +415,7 @@ export default {
 
     const uploadPage = url.pathname.match(/^\/books\/(book-[a-z0-9-]{8,80})\/pages\/(\d{1,5})$/)
     if (request.method === 'PUT' && uploadPage) {
-      const contentType = request.headers.get('Content-Type') || ''
+      const contentType = (request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase()
       if (!['image/png', 'image/jpeg'].includes(contentType)) return json({ error: 'A rendered book page image is required.' }, 415, cors)
       try {
         await env.MEDIA_BUCKET.put(`books/${uploadPage[1]}/pages/${uploadPage[2]}`, request.body, {
@@ -394,12 +437,11 @@ export default {
         if (listed.objects.length) await env.MEDIA_BUCKET.delete(listed.objects.map((object) => object.key))
         cursor = listed.truncated ? listed.cursor : undefined
       } while (cursor)
-      await env.MEDIA_BUCKET.delete(`books/${deleteBook[1]}/manifest.json`)
       return json({ ok: true }, 200, cors)
     }
 
     if (request.method === 'PUT' && /^\/media\/[a-zA-Z0-9_-]{8,80}$/.test(url.pathname)) {
-      const contentType = request.headers.get('Content-Type') || ''
+      const contentType = (request.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase()
       const length = Number(request.headers.get('Content-Length') || 0)
       if (!contentType.startsWith('image/')) return json({ error: 'Only image uploads are accepted.' }, 415, cors)
       if (length > MAX_ORDER_PHOTO_BYTES) return json({ error: 'Images must be 100 MB or smaller.' }, 413, cors)

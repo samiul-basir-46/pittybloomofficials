@@ -16,7 +16,7 @@ export default function QtyStepper({ value, onChange, min = 1, max = 99, editabl
       <button type="button" aria-label="Decrease quantity" className={btn} disabled={value <= min} onClick={() => onChange(value - 1)}>
         <Minus size={15} />
       </button>
-      {editable ? <input aria-label="Quantity" type="text" inputMode="numeric" pattern="[0-9]*" value={draft} onChange={(event) => setDraft(event.target.value.replace(/\D/g, ''))} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} className="w-12 bg-transparent text-center text-sm font-semibold outline-none" /> : <span className="w-8 text-center text-sm font-semibold" aria-live="polite">{value}</span>}
+      {editable ? <input aria-label="Quantity" type="text" inputMode="numeric" pattern="[0-9]*" value={draft} onChange={(event) => setDraft(event.target.value.replace(/\D/g, ''))} onBlur={commit} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } }} className="w-12 bg-transparent text-center text-base font-semibold outline-none sm:text-sm" /> : <span className="w-8 text-center text-sm font-semibold" aria-live="polite">{value}</span>}
       <button type="button" aria-label="Increase quantity" className={btn} disabled={value >= max} onClick={() => onChange(value + 1)}>
         <Plus size={15} />
       </button>

@@ -3,18 +3,21 @@
 import { SITE } from '../config/site'
 import { hasMagazineItem } from '../utils/orderCategory'
 import { formatPrice } from '../utils/format'
+import { calculateAdvanceAmount } from '../utils/advancePayment'
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
 const formatDate = (value) => {
+  if (!value) return '—'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
 }
 
 // Builds the invoice as a standalone HTML string (its own <style>), so it can be dropped into an offscreen
 // node for PDF/JPG export, or straight into an iframe's srcdoc for an on-page preview.
-export function buildInvoiceHtml(order) {
+export function buildInvoiceHtml(rawOrder) {
+  const order = rawOrder ?? {}
   const customer = order.customer ?? {}
-  const items = order.items ?? []
+  const items = Array.isArray(order.items) ? order.items : []
   const subtotal = items.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 1), 0)
   const deliveryCharge = Number(order.deliveryCharge ?? order.deliveryInfo?.standardCharge) || 0
   const rushCharge = Number(order.rushCharge) || 0
@@ -23,14 +26,22 @@ export function buildInvoiceHtml(order) {
   const due = Math.max(0, total - advancePaid)
   // Only Magazine orders carry the 30% advance-after-draft term; other products are paid on delivery.
   const advanceApplies = hasMagazineItem(order)
-  const advanceDue = advancePaid || !advanceApplies ? 0 : Math.ceil(total * 0.3)
+  const advanceDue = advancePaid || !advanceApplies ? 0 : calculateAdvanceAmount(total)
 
-  const itemRows = items.map((item) => `<tr><td><strong>${escapeHtml(item.name || 'Product')}</strong>${item.optionLabel ? `<small>${escapeHtml(item.optionLabel)}</small>` : ''}</td><td class="num">${Number(item.qty) || 1}</td><td class="num">${escapeHtml(formatPrice(item.price))}</td><td class="num">${escapeHtml(formatPrice((Number(item.price) || 0) * (Number(item.qty) || 1)))}</td></tr>`).join('')
+  const itemRows = items.map((item) => {
+    const unitPrice = Number(item.price) || 0
+    const qty = Number(item.qty) || 1
+    return `<tr><td><strong>${escapeHtml(item.name || 'Product')}</strong>${item.optionLabel ? `<small>${escapeHtml(item.optionLabel)}</small>` : ''}</td><td class="num">${qty}</td><td class="num">${escapeHtml(formatPrice(unitPrice))}</td><td class="num">${escapeHtml(formatPrice(unitPrice * qty))}</td></tr>`
+  }).join('')
 
   const deliveryInfo = order.deliveryInfo ?? {}
-  const address = [deliveryInfo.recipient || customer.name, deliveryInfo.address || customer.address, deliveryInfo.city || customer.city, deliveryInfo.locationLabel].filter(Boolean).join(', ')
+  const address = deliveryInfo.address || customer.address || ''
+  const city = deliveryInfo.city || customer.city || ''
 
-  const style = `*{box-sizing:border-box}body{margin:0}.sheet{width:800px;background:#fff;color:#2A2824;padding:48px 52px;font:14px/1.6 -apple-system,Segoe UI,Arial,sans-serif}
+  const style = `*{box-sizing:border-box}html,body{margin:0;padding:0;background:#fff}.sheet{position:relative;isolation:isolate;overflow:hidden;width:800px;background:#fff;color:#2A2824;padding:44px 48px;font:14px/1.6 -apple-system,Segoe UI,Arial,sans-serif;overflow-wrap:break-word}
+.watermark{position:absolute;inset:0;z-index:0;display:grid;place-items:center;overflow:hidden;pointer-events:none;user-select:none;color:#532F30;opacity:.055;font:700 68px/1 Georgia,serif;letter-spacing:.04em}
+.watermark span{transform:rotate(-28deg);white-space:nowrap}
+.sheet>:not(.watermark){position:relative;z-index:1}
 .top{display:flex;justify-content:space-between;gap:24px}
 .brand{font:700 22px/1.3 Georgia,serif;color:#532F30}
 .addr{margin-top:6px;color:#6B665C;font-size:12.5px}
@@ -65,8 +76,8 @@ tbody small{display:block;color:#8C877C;margin-top:3px;font-size:12px}
   const paymentTermsText = advancePaid
     ? `An advance of ${escapeHtml(formatPrice(advancePaid))} has been received. The remaining ${escapeHtml(formatPrice(due))} is due on delivery.`
     : advanceApplies
-      ? `After we share your design draft for approval, an advance of <strong>${escapeHtml(formatPrice(advanceDue))} (30% of the total)</strong> is due to begin production. The remaining balance is paid on delivery.`
-      : `The full amount is payable on delivery.`
+      ? `Your order is already confirmed — no separate confirmation message will be sent right away. We will share your design draft 2–3 days before your delivery date. Once approved, an advance of <strong>${escapeHtml(formatPrice(advanceDue))} (30% of the total)</strong> is due to begin production, and the remaining balance is paid on delivery.`
+      : `Your order is already confirmed — no separate confirmation message will be sent right away. The full amount is payable on delivery.`
   const notesHtml = `<div class="notes">
     <h3>Payment terms</h3>
     <p>${paymentTermsText}</p>
@@ -75,6 +86,7 @@ tbody small{display:block;color:#8C877C;margin-top:3px;font-size:12px}
   </div>`
 
   const body = `<main class="sheet">
+    <div class="watermark" aria-hidden="true"><span>PittyBloom</span></div>
     <header class="top">
       <div>
         <div class="brand">${escapeHtml(SITE.name)}</div>
@@ -93,6 +105,7 @@ tbody small{display:block;color:#8C877C;margin-top:3px;font-size:12px}
         ${customer.phone ? `<p>${escapeHtml(customer.phone)}</p>` : ''}
         ${customer.instagram ? `<p>${escapeHtml(customer.instagram)}</p>` : ''}
         ${address ? `<p>${escapeHtml(address)}</p>` : ''}
+        ${city ? `<p>${escapeHtml(city)}</p>` : ''}
       </div>
       <div class="right">
         <div class="kv" style="margin-left:auto"><span>Order date</span><span>${escapeHtml(formatDate(order.createdAt))}</span></div>
@@ -122,5 +135,5 @@ tbody small{display:block;color:#8C877C;margin-top:3px;font-size:12px}
 // Full standalone document, for an iframe's srcdoc preview.
 export function buildInvoiceDocument(order) {
   const { style, body } = buildInvoiceHtml(order)
-  return `<!doctype html><html><head><meta charset="utf-8"><style>${style}</style></head><body>${body}</body></html>`
+  return `<!doctype html><html><head><meta charset="utf-8"><style>${style}html,body{overflow:hidden;width:800px}</style></head><body>${body}</body></html>`
 }

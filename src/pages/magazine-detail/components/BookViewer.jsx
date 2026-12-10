@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { PageFlip } from 'page-flip'
 import { bookPageUrl } from '../../../shared/services/bookStore'
+import { isIOS } from '../../../shared/services/firebaseClient'
 
 const MAX_PAGE_WIDTH = 520
 const MAX_DPR = 3
-// Always draw the book at no less than 2x. On a normal 1x desktop monitor a 1:1 canvas shows each
-// page at exactly its screen size, and any tiny size mismatch resamples the image and softens it.
-// A 2x canvas fed with 2x images maps pixel-for-pixel and the browser then shrinks it smoothly.
-const renderScale = () => Math.min(Math.max(window.devicePixelRatio || 1, 2), MAX_DPR)
+// Always draw the book at no less than 2x on desktop, and cap at 2x on iOS so Retina 3x phones
+// stay sharp without exhausting iOS Safari / WKWebView GPU canvas memory.
+const renderScale = () => Math.min(Math.max(window.devicePixelRatio || 1, 2), isIOS ? 2 : MAX_DPR)
 
 // Pages are loaded straight from Cloudflare as ordinary images, so the book can open as soon as the
 // cover is there; the rest download in the background while the visitor looks at it.
@@ -135,13 +135,22 @@ export default function BookViewer({ book, title, fallback }) {
       cancelled = true
       flip.current = null
       try {
+        // page-flip's internal Render.start() loop is not cancelled by destroy(), and iOS Safari
+        // retains detached high-DPR canvas IOSurface memory unless dimensions are explicitly zeroed.
+        const render = instance?.getRender?.()
+        if (render) render.drawFrame = () => {}
+        const canvas = instance?.getUI?.()?.getCanvas?.()
+        if (canvas) {
+          canvas.width = 0
+          canvas.height = 0
+        }
         instance?.destroy()
       } catch {
         // PageFlip can already be torn down when the route changes.
       }
       holder.remove()
     }
-  }, [book.key, book.pageCount, book.ratio])
+  }, [book.key, book.pageCount, book.ratio, book.revision])
 
   if (status === 'error') return fallback
 

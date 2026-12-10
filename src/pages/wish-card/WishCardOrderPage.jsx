@@ -10,6 +10,7 @@ import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
 import { buildOrder } from '../../shared/utils/orders'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
+import OrderConfirmationNotes from '../../shared/ui/OrderConfirmationNotes'
 import { formatPrice } from '../../shared/utils/format'
 import { inputClass } from '../../admin/classes'
 import { cleanInstagram, instagramProblem } from '../order/lib/validation'
@@ -97,11 +98,11 @@ export default function WishCardOrderPage() {
   }
 
   return <div className="min-h-screen bg-cream pb-16 pt-6 sm:pt-10"><Container>
-    {placedOrder ? <section className="mx-auto mt-12 max-w-xl rounded-3xl border border-sand bg-white p-8 text-center shadow-sm">
+    {placedOrder ? <section className="mx-auto mt-12 max-w-xl rounded-3xl border border-sand bg-white p-6 text-center shadow-sm sm:p-8">
       <CheckCircle2 className="mx-auto text-green-600" size={44} />
-      <h1 className="mt-4 font-serif text-3xl">Your order is confirmed</h1>
-      <p className="mt-2 text-sm text-ink/60">Order ID: <strong className="text-ink">{placedOrder.id}</strong>. We’ll contact you to confirm delivery and payment.</p>
-      
+      <h1 className="mt-4 font-serif text-3xl">Your order has been placed</h1>
+      <p className="mt-2 text-sm text-ink/60">Order ID: <strong className="text-ink">{placedOrder.id}</strong></p>
+      <OrderConfirmationNotes order={placedOrder} total={placedOrder.total} showAdvance={false} showDraftNotice={false} className="mt-5" />
       <InvoiceButton order={placedOrder} className="mt-6 justify-center" />
       <Button className="mt-6" onClick={() => navigate('/account')}>View my orders</Button>
     </section> : <>
@@ -117,7 +118,7 @@ export default function WishCardOrderPage() {
             </div></div>
             <div className="border-t border-sand pt-6"><h2 className="font-serif text-2xl">Your card</h2><p className="mt-1 text-sm text-ink/60">Upload one picture to print on your Wish Card.</p>
               <div className="mt-4 space-y-4">
-                <div><p className="mb-1.5 text-sm font-medium">Picture <span className="text-red-600">*</span></p><input ref={inputRef} type="file" accept="image/*" className="sr-only" onChange={addPhoto} />{photo ? <div className="flex items-center gap-3 rounded-xl border border-sand p-3"><img src={photo.url} alt={photo.name} className="size-20 rounded-lg object-cover" /><span className="min-w-0 flex-1 truncate text-sm">{photo.name}</span><button type="button" aria-label="Remove picture" onClick={() => { photoStore.remove(photoKey.current, photo.id); setPhoto(null) }} className="grid size-9 place-items-center rounded-full bg-cream"><Trash2 size={16} /></button></div> : <button type="button" onClick={() => inputRef.current?.click()} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand/30 bg-cream px-4 text-sm font-semibold text-brand hover:border-brand"><ImagePlus size={18} /> Upload picture for your card</button>}</div>
+                <div><p className="mb-1.5 text-sm font-medium">Picture <span className="text-red-600">*</span></p><input ref={inputRef} type="file" accept="image/*,.heic,.heif" className="sr-only" onChange={addPhoto} />{photo ? <div className="flex items-center gap-3 rounded-xl border border-sand p-3"><img src={photo.url} alt={photo.name} className="size-20 rounded-lg object-cover" /><span className="min-w-0 flex-1 truncate text-sm">{photo.name}</span><button type="button" aria-label="Remove picture" onClick={() => { photoStore.remove(photoKey.current, photo.id); setPhoto(null) }} className="grid size-9 place-items-center rounded-full bg-cream"><Trash2 size={16} /></button></div> : <button type="button" onClick={() => inputRef.current?.click()} className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-brand/30 bg-cream px-4 text-sm font-semibold text-brand hover:border-brand"><ImagePlus size={18} /> Upload picture for your card</button>}</div>
                 <label className="block text-sm font-medium">Other notes <span className="font-normal text-ink/50">(optional)</span><textarea rows={3} className={`${inputClass} mt-1`} value={note} onChange={(event) => setNote(event.target.value)} placeholder="Add any other instructions for your Wish Card" /></label>
               </div>
             </div>

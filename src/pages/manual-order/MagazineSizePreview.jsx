@@ -27,14 +27,14 @@ export default function MagazineSizePreview({ onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-ink/55 p-4"
-      onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}
+      className="fixed inset-0 z-[100] grid cursor-pointer place-items-center overflow-y-auto overscroll-contain bg-ink/55 p-4"
+      onClick={(event) => { if (event.target === event.currentTarget) onClose() }}
     >
       <section
         role="dialog"
         aria-modal="true"
         aria-labelledby="magazine-size-preview-title"
-        className="relative w-full max-w-2xl rounded-3xl border border-sand bg-[#FFFEFC] p-5 shadow-2xl sm:p-8"
+        className="relative w-full max-w-2xl cursor-default rounded-3xl border border-sand bg-[#FFFEFC] p-5 shadow-2xl sm:p-8"
       >
         <button
           ref={closeRef}

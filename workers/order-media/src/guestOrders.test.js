@@ -69,7 +69,19 @@ describe('guest multi-product order endpoint', () => {
     const fetchMock = vi.fn(async (url, options = {}) => {
       const target = String(url)
       if (target.endsWith(':runQuery')) {
-        const group = JSON.parse(options.body)?.structuredQuery?.where?.fieldFilter?.value?.stringValue
+        const query = JSON.parse(options.body)?.structuredQuery
+        const collectionId = query?.from?.[0]?.collectionId
+        if (collectionId === 'orders') {
+          const submissionFilter = query?.where?.fieldFilter
+          if (submissionFilter?.field?.fieldPath === 'submissionKey') {
+            const key = submissionFilter.value?.stringValue
+            const match = [...existingById.entries()].find(([, body]) => body.fields?.submissionKey?.stringValue === key)
+            return jsonResponse(match ? [{ document: { name: `projects/test-project/databases/(default)/documents/orders/${match[0]}`, fields: match[1].fields } }] : [{ readTime: '2026-01-01T00:00:00Z' }])
+          }
+          const rows = [...existingById.entries()].map(([id, body]) => ({ document: { name: `projects/test-project/databases/(default)/documents/orders/${id}`, fields: body.fields } }))
+          return jsonResponse(rows.length ? rows : [{ readTime: '2026-01-01T00:00:00Z' }])
+        }
+        const group = query?.where?.fieldFilter?.value?.stringValue
         const record = (item) => ({ document: { fields: { value: values(item) } } })
         if (group === 'frameProducts') return jsonResponse([frameDesignRecord])
         if (group === 'miniMagazines') return jsonResponse([record({ id: 'mini-1', title: 'Mini Pocket Magazine', price: 150, minPhotos: 2, maxPhotos: 8, status: 'Available', order: 10 })])
@@ -82,10 +94,12 @@ describe('guest multi-product order endpoint', () => {
         return jsonResponse({ error: { status: 'NOT_FOUND' } }, 404)
       }
       if (target.includes('/orders?documentId=') && options.method === 'POST') {
-        const body = JSON.parse(options.body); documentFields.push(body)
+        const body = JSON.parse(options.body)
         const id = new URL(target).searchParams.get('documentId')
+        if (existingById.has(id)) return jsonResponse({ error: { status: 'ALREADY_EXISTS' } }, 409)
+        documentFields.push(body)
         existingById.set(id, body)
-        return documentFields.length === 1 ? jsonResponse({ name: id }) : jsonResponse({ error: { status: 'ALREADY_EXISTS' } }, 409)
+        return jsonResponse({ name: id })
       }
       const existing = target.match(/\/orders\/([^/?]+)$/)
       if (existing) return existingById.has(existing[1]) ? jsonResponse({ fields: existingById.get(existing[1]).fields }) : jsonResponse({}, 404)
@@ -116,6 +130,7 @@ describe('guest multi-product order endpoint', () => {
     const first = await handleGuestOrder(request(), env, {})
     const saved = await first.json()
     expect(first.status).toBe(201)
+    expect(saved.order.id).toMatch(/^PB-\d{6}-G01$/)
     expect(saved.order.items).toHaveLength(9)
     expect(saved.order.items.map((item) => item.price)).toEqual([8, 999, 999, 150, 150, 1149, 200, 849, 849])
     expect(saved.order.items[1]).toMatchObject({ qty: 1, meta: { frameSizeId: 'Medium (8\u00d710 in)', frameConfigurationId: 'frame-config-1' }, design: { id: 'medium-design' } })
@@ -136,6 +151,86 @@ describe('guest multi-product order endpoint', () => {
     const retried = await retry.json()
     expect(retry.status).toBe(200)
     expect(retried.order.id).toBe(saved.order.id)
-    expect(documentFields).toHaveLength(2) // one create attempt plus idempotent retry lookup
+    expect(documentFields).toHaveLength(1) // idempotent retry returns existing order without creating another
+
+    const secondSessionKey = 'e'.repeat(32)
+    const secondPhotos = Array.from({ length: 9 }, (_, index) => {
+      const id = (++sequence).toString(16).padStart(32, '0')
+      const entry = { id, name: `second-${index + 1}.jpg`, size: 100, type: 'image/jpeg', storageKey: `manual-orders/${secondSessionKey}/${id}` }
+      files.push(entry)
+      return entry
+    })
+    const secondReq = new Request('https://worker.test/guest-orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...input, submissionKey: secondSessionKey, items: [{ type: 'polaroids', quantity: 9, photos: secondPhotos }] }),
+    })
+    const second = await handleGuestOrder(secondReq, env, {})
+    const secondSaved = await second.json()
+    expect(second.status).toBe(201)
+    expect(secondSaved.order.id).toMatch(/^PB-\d{6}-G02$/)
+  })
+
+  it('accepts a 0-photo Gift Card with optional notes and prices extra catalog add-ons cleanly', async () => {
+    const now = new Date()
+    const date = minimumDeliveryDate({ area: 'outside', now })
+    const key = 'a'.repeat(32)
+    const addonPhotoId = '1'.repeat(32)
+    const addonPhoto = { id: addonPhotoId, name: 'sticker.jpg', size: 200, type: 'image/jpeg', storageKey: `manual-orders/${key}/${addonPhotoId}` }
+    const existingById = new Map()
+    const fetchMock = vi.fn(async (url, options = {}) => {
+      const target = String(url)
+      if (target.endsWith(':runQuery')) {
+        const query = JSON.parse(options.body)?.structuredQuery
+        const collectionId = query?.from?.[0]?.collectionId
+        if (collectionId === 'orders') return jsonResponse([{ readTime: '2026-01-01T00:00:00Z' }])
+        const group = query?.where?.fieldFilter?.value?.stringValue
+        const record = (item) => ({ document: { fields: { value: values(item) } } })
+        if (group === 'giftCards') return jsonResponse([record({ id: 'gift-1', title: 'Gift Card', priceA4: 499, priceA3: 799, status: 'Available', order: 10 })])
+        if (group === 'addons') return jsonResponse([record({ id: 'sticker', name: 'Sticker Pack', status: 'Active', order: 10 })])
+        return jsonResponse([{ readTime: '2026-01-01T00:00:00Z' }])
+      }
+      if (target.includes('/contentData/products--sticker')) {
+        return jsonResponse({ fields: { value: values({ id: 'sticker', name: 'Sticker Pack', options: 'Pack of 10 | 150', status: 'Available' }) } })
+      }
+      if (target.includes('/contentData/orderSettings--singleton')) {
+        return jsonResponse({ fields: { value: values({ insideDhakaCharge: 70, outsideDhakaCharge: 120 }) } })
+      }
+      if (target.includes('/contentData/')) return jsonResponse({ error: { status: 'NOT_FOUND' } }, 404)
+      if (target.includes('/orders?documentId=') && options.method === 'POST') {
+        const id = new URL(target).searchParams.get('documentId')
+        existingById.set(id, JSON.parse(options.body))
+        return jsonResponse({ name: id })
+      }
+      throw new Error(`Unexpected fetch in test: ${target}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const env = {
+      FIREBASE_PROJECT_ID: 'test-project',
+      MEDIA_BUCKET: {
+        head: vi.fn(async (storageKey) => storageKey === addonPhoto.storageKey ? { size: addonPhoto.size, httpMetadata: { contentType: addonPhoto.type } } : null),
+      },
+    }
+    const req = new Request('https://worker.test/guest-orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        submissionKey: key,
+        customer: { name: 'Rina', instagram: 'rina.bd', whatsapp: '01712345678' },
+        delivery: { recipient: 'Rina', phone: '01712345678', address: 'Road 5', city: 'Chattogram', area: 'outside', date },
+        items: [
+          { type: 'gift-card', productId: 'gift-1', sizeId: 'a4', from: 'Rina', letter: 'Happy Birthday!', notes: 'Warm tone', photos: [] },
+          { type: 'catalog-addon', productId: 'sticker', optionId: 'Pack of 10', quantity: 2, photos: [addonPhoto] },
+        ],
+      }),
+    })
+    const res = await handleGuestOrder(req, env, {})
+    const body = await res.json()
+    expect(res.status).toBe(201)
+    expect(body.order.items).toHaveLength(2)
+    expect(body.order.items[0]).toMatchObject({ kind: 'gift-card', price: 499, note: 'Warm tone' })
+    expect(body.order.items[1]).toMatchObject({ kind: 'product', id: 'sticker', qty: 2, price: 150 })
+    expect(body.order.deliveryCharge).toBe(120)
+    expect(body.order.total).toBe(499 + 300 + 120)
   })
 })

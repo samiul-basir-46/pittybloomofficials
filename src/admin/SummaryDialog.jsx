@@ -33,8 +33,8 @@ export default function SummaryDialog({ orders, settings, now, initialScope = 'u
   }, [onClose])
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="summary-title" className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
+    <div className="fixed inset-0 z-[70] flex cursor-pointer items-end justify-center bg-black/50 p-0 sm:items-center sm:p-6" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="summary-title" className="flex max-h-[92dvh] w-full max-w-3xl cursor-default flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:rounded-3xl">
         <div className="flex items-start justify-between gap-4 border-b border-sand p-5 sm:p-6">
           <div>
             <h2 id="summary-title" className="font-serif text-2xl">
@@ -70,7 +70,7 @@ export default function SummaryDialog({ orders, settings, now, initialScope = 'u
           />
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-6">
           {rows.length === 0 ? (
             <div className="py-12 text-center text-ink/60">
               <PartyPopper className="mx-auto mb-3 text-brand" />

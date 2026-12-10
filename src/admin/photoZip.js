@@ -82,6 +82,11 @@ export async function downloadPhotoZip(files, filename) {
   const anchor = document.createElement('a')
   anchor.href = url
   anchor.download = filename.endsWith('.zip') ? filename : `${filename}.zip`
+  anchor.rel = 'noopener'
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
   anchor.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  anchor.remove()
+  // Keep blob URL alive long enough for iOS Safari's native download prompt.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }

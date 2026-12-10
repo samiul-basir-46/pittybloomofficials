@@ -22,6 +22,16 @@ export default function Footer() {
         <div>
           <p className="font-serif text-lg">Policies</p>
           <ul className="mt-5 space-y-3.5">
+            <li>
+              <Link to="/track-order" className="hover:text-brand">
+                Track your order
+              </Link>
+            </li>
+            <li>
+              <Link to="/advance-payment" className="hover:text-brand">
+                Submit payment proof
+              </Link>
+            </li>
             {(policies.data ?? []).map((p) => (
               <li key={p.id}>
                 <Link to={`/policies/${p.id}`} className="hover:text-brand">

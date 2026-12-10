@@ -92,7 +92,12 @@ async function toPreview(file) {
     const stepContext = step.getContext('2d')
     stepContext.imageSmoothingQuality = 'high'
     stepContext.drawImage(current, 0, 0, step.width, step.height)
-    current.close?.()
+    if (current instanceof HTMLCanvasElement) {
+      current.width = 0
+      current.height = 0
+    } else {
+      current.close?.()
+    }
     current = step
     w = step.width
     h = step.height
@@ -105,7 +110,12 @@ async function toPreview(file) {
   context.fillRect(0, 0, width, height)
   context.imageSmoothingQuality = 'high'
   context.drawImage(current, 0, 0, width, height)
-  current.close?.()
+  if (current instanceof HTMLCanvasElement) {
+    current.width = 0
+    current.height = 0
+  } else {
+    current.close?.()
+  }
   const blob = await toJpeg(out)
   out.width = 0
   out.height = 0

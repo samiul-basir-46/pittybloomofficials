@@ -11,7 +11,7 @@ export default function CartToast() {
     <div
       key={notice.id}
       role="status"
-      className="fixed inset-x-4 bottom-5 z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-ink px-4 py-3 text-sm text-white shadow-2xl motion-safe:animate-page-in"
+      className="fixed inset-x-4 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-[60] mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-ink px-4 py-3 text-sm text-white shadow-2xl motion-safe:animate-page-in"
     >
       <span className="grid size-7 shrink-0 place-items-center rounded-full bg-green-500">
         <Check size={16} />

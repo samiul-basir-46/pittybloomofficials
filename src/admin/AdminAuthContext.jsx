@@ -1,5 +1,13 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
-import { browserLocalPersistence, onAuthStateChanged, setPersistence, signInWithEmailAndPassword, signOut } from 'firebase/auth'
+import {
+  browserLocalPersistence,
+  browserSessionPersistence,
+  inMemoryPersistence,
+  onAuthStateChanged,
+  setPersistence,
+  signInWithEmailAndPassword,
+  signOut,
+} from 'firebase/auth'
 import { adminAuth, firebaseConfigured } from '../shared/services/firebaseClient'
 
 const AdminAuthContext = createContext(null)
@@ -7,7 +15,7 @@ const ADMIN_EMAILS = new Set((import.meta.env.VITE_ADMIN_EMAILS || '').split(','
 
 export function AdminAuthProvider({ children }) {
   const [user, setUser] = useState(null)
-  const [loading, setLoading] = useState(firebaseConfigured)
+  const [loading, setLoading] = useState(Boolean(firebaseConfigured && adminAuth))
 
   useEffect(() => {
     if (!firebaseConfigured || !adminAuth) return
@@ -25,7 +33,9 @@ export function AdminAuthProvider({ children }) {
     isAdmin,
     signInWithPassword: async (email, password) => {
       if (!firebaseConfigured || !adminAuth) throw new Error('Firebase config is missing. Add the VITE_FIREBASE_* values to .env.')
-      await setPersistence(adminAuth, browserLocalPersistence)
+      for (const mode of [browserLocalPersistence, browserSessionPersistence, inMemoryPersistence]) {
+        try { await setPersistence(adminAuth, mode); break } catch { /* Safari private mode fallback */ }
+      }
       return signInWithEmailAndPassword(adminAuth, email.trim(), password)
     },
     signOut: async () => { if (adminAuth) await signOut(adminAuth) },

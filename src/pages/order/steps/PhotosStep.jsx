@@ -65,14 +65,10 @@ function PhotoPanel({ copy, ctx, refresh }) {
         </span>
       </div>
 
-      <input ref={input} type="file" accept="image/*" multiple hidden onChange={add} data-testid={`photo-input-${copy.key}`} />
-      <button
-        type="button"
-        onClick={() => input.current?.click()}
-        className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand/40 bg-cream px-4 py-6 font-semibold text-brand transition hover:border-brand hover:bg-sand"
-      >
+      <label className="mt-4 flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-brand/40 bg-cream px-4 py-6 font-semibold text-brand transition hover:border-brand hover:bg-sand">
+        <input ref={input} type="file" accept="image/*,.heic,.heif" multiple className="sr-only" onChange={add} data-testid={`photo-input-${copy.key}`} />
         <ImagePlus size={20} /> {photos.length ? 'Add more photos' : 'Choose photos'}
-      </button>
+      </label>
       {message && <p className="mt-2 text-sm text-amber-800">{message}</p>}
       {below && photos.length > 0 && (
         <p className="mt-2 text-sm text-amber-800">

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ImagePlus, Plus, Save, Trash2 } from 'lucide-react'
+import { Check, ImagePlus, Save, Trash2 } from 'lucide-react'
 import Button from '../shared/ui/Button'
 import useAsync from '../shared/hooks/useAsync'
 import { inputClass } from './classes'
@@ -23,7 +23,12 @@ function CardImage({ card, onChange }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [preview, setPreview] = useState('')
+  const mountedRef = useRef(true)
   const imageUrl = MEDIA_API && card.imageUpdatedAt ? `${MEDIA_API}/manual-order-cards/${encodeURIComponent(card.id)}?v=${card.imageUpdatedAt}` : ''
+  useEffect(() => {
+    mountedRef.current = true
+    return () => { mountedRef.current = false }
+  }, [])
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
 
   const upload = async (event) => {
@@ -50,20 +55,21 @@ function CardImage({ card, onChange }) {
       const token = await adminAuth.currentUser.getIdToken()
       const response = await fetch(`${MEDIA_API}/manual-order-cards/${encodeURIComponent(card.id)}`, {
         method: 'PUT',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/webp' },
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': imageBlob.type || 'image/webp' },
         body: imageBlob,
       })
       const result = await response.json().catch(() => null)
       if (!response.ok) throw new Error(result?.error || 'Cloudflare could not save the card image.')
+      if (!mountedRef.current) return
       onChange({ ...card, imageUpdatedAt: Date.now() })
       setPreview('')
-      URL.revokeObjectURL(localPreview)
     } catch (cause) {
-      setError(cause.message || 'Could not upload this image.')
-      setPreview('')
-      URL.revokeObjectURL(localPreview)
+      if (mountedRef.current) {
+        setError(cause.message || 'Could not upload this image.')
+        setPreview('')
+      }
     } finally {
-      setBusy(false)
+      if (mountedRef.current) setBusy(false)
     }
   }
 
@@ -105,6 +111,7 @@ export default function ManualOrderCatalogPage() {
   const [initial, setInitial] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [saveFailed, setSaveFailed] = useState(false)
   const formRef = useRef(null)
 
   useEffect(() => {
@@ -113,6 +120,7 @@ export default function ManualOrderCatalogPage() {
     setFrameProduct(data.products.find((product) => product.id === 'frame') ?? null)
     setSizes(data.sizes)
     setInitial(JSON.stringify({ catalog: data.catalog, frame: data.products.find((product) => product.id === 'frame')?.options ?? '', sizes: data.sizes }))
+    setSaveFailed(false)
   }, [data])
 
   const cards = useMemo(() => catalog ? Object.values(catalog).sort((a, b) => Number(a.order) - Number(b.order)) : [], [catalog])
@@ -120,10 +128,10 @@ export default function ManualOrderCatalogPage() {
   const dirty = Boolean(initial && current !== initial)
 
   useEffect(() => {
-    if (!dirty || busy || !catalog || !frameProduct) return undefined
+    if (!dirty || busy || saveFailed || !catalog || !frameProduct) return undefined
     const timeout = window.setTimeout(() => formRef.current?.requestSubmit(), 1000)
     return () => window.clearTimeout(timeout)
-  }, [dirty, busy, catalog, frameProduct, sizes])
+  }, [dirty, busy, saveFailed, catalog, frameProduct, sizes])
 
   useEffect(() => {
     if (!dirty && !busy) return undefined
@@ -133,24 +141,28 @@ export default function ManualOrderCatalogPage() {
   }, [dirty, busy])
   if (loading || !catalog || !frameProduct) return <div className="py-10 text-center text-sm text-ink/60">{loadError ? 'Could not load manual order settings.' : 'Loading manual order settings…'}{loadError && <button type="button" onClick={reload} className="ml-2 underline">Retry</button>}</div>
 
-  const updateCard = (id, values) => { setMessage(''); setCatalog((rows) => ({ ...rows, [id]: { ...rows[id], ...values } })) }
-  const updateSize = (id, values) => { setMessage(''); setSizes((rows) => rows.map((size) => size.id === id ? { ...size, ...values } : size)) }
+  const updateCard = (id, values) => { setMessage(''); setSaveFailed(false); setCatalog((rows) => ({ ...rows, [id]: { ...rows[id], ...values } })) }
+  const updateSize = (id, values) => { setMessage(''); setSaveFailed(false); setSizes((rows) => rows.map((size) => size.id === id ? { ...size, ...values } : size)) }
 
   const save = async (event) => {
     event.preventDefault()
+    if (busy) return
     const enabled = Object.values(catalog).filter((card) => card.enabled)
-    if (!enabled.length) { setMessage('Keep at least one product available.'); return }
+    if (!enabled.length) { setSaveFailed(true); setMessage('Keep at least one product available.'); return }
     if (Object.values(catalog).some((card) => !card.title.trim() || !Number.isInteger(Number(card.order)) || Number(card.order) < 1 || !Number.isInteger(Number(card.maxItems)) || Number(card.maxItems) < 1 || Number(card.maxItems) > 80)) {
+      setSaveFailed(true)
       setMessage('Add a title, card position, and an item limit from 1 to 80 for each product.')
       return
     }
     if (Object.values(catalog).some((card) => card.id === 'frames' && (!Number.isInteger(Number(card.maxQuantity)) || Number(card.maxQuantity) < 1 || Number(card.maxQuantity) > 80))) {
+      setSaveFailed(true)
       setMessage('Maximum frame quantity must be from 1 to 80.')
       return
     }
-    if (parseOptions(frameProduct.options).length < 1) { setMessage('Add at least one frame size in Frame settings.'); return }
+    if (parseOptions(frameProduct.options).length < 1) { setSaveFailed(true); setMessage('Add at least one frame size in Frame settings.'); return }
     setBusy(true)
     setMessage('')
+    setSaveFailed(false)
     try {
       await Promise.all([
         manualOrderCatalogApi.save(catalog),
@@ -159,6 +171,7 @@ export default function ManualOrderCatalogPage() {
       setInitial(JSON.stringify({ catalog, frame: frameProduct.options, sizes }))
       setMessage('Saved. These images and prices now appear in the customer order form.')
     } catch (cause) {
+      setSaveFailed(true)
       setMessage(cause.message || 'Could not save all manual order settings. Try again.')
     } finally { setBusy(false) }
   }
@@ -180,7 +193,7 @@ export default function ManualOrderCatalogPage() {
         {['polaroids', 'photoStrip', 'miniMagazines', 'songBooks', 'giftCards', 'wishCards'].includes(card.id) ? <div><div className="relative aspect-[1.7/1] overflow-hidden rounded-xl border border-sand bg-cream">{(card.id === 'photoStrip' ? data.products.find((product) => product.id === 'photo-strip')?.image : card.id === 'polaroids' ? data.products.find((product) => product.id === 'polaroids')?.image : card.id === 'miniMagazines' ? data.miniProducts[0]?.image : card.id === 'giftCards' ? data.giftCards[0]?.image : card.id === 'wishCards' ? data.wishCards[0]?.image : data.songBooks[0]?.image) ? <img src={card.id === 'photoStrip' ? data.products.find((product) => product.id === 'photo-strip')?.image : card.id === 'polaroids' ? data.products.find((product) => product.id === 'polaroids')?.image : card.id === 'miniMagazines' ? data.miniProducts[0]?.image : card.id === 'giftCards' ? data.giftCards[0]?.image : card.id === 'wishCards' ? data.wishCards[0]?.image : data.songBooks[0]?.image} alt={`${card.title} card preview`} className="size-full object-cover" /> : <div className="grid h-full place-items-center text-sm text-ink/45">Set the product image in its catalog</div>}</div><p className="mt-2 text-xs text-ink/55">Product image is managed in its catalog.</p></div> : <CardImage card={card} onChange={(next) => updateCard(card.id, next)} />}
         <div className="grid content-start gap-4 sm:grid-cols-2">
           {![ 'polaroids', 'photoStrip', 'miniMagazines', 'songBooks', 'giftCards', 'wishCards' ].includes(card.id) && <Input label="Card title" value={card.title} onChange={(title) => updateCard(card.id, { title })} />}
-          <Input label="Card position" type="number" min="1" max="5" value={card.order} onChange={(order) => updateCard(card.id, { order })} />
+          <Input label="Card position" type="number" min="1" max={Math.max(cards.length, 20)} value={card.order} onChange={(order) => updateCard(card.id, { order })} />
           {![ 'polaroids', 'photoStrip', 'miniMagazines', 'songBooks', 'giftCards', 'wishCards' ].includes(card.id) && <Input label="Short description" value={card.description} onChange={(description) => updateCard(card.id, { description })} />}
           <Input label="Maximum separate items per order" type="number" min="1" max="80" value={card.maxItems} onChange={(maxItems) => updateCard(card.id, { maxItems })} hint="For repeated items such as magazines and song books." />
           {card.id === 'frames' && <Input label="Maximum quantity per frame size" type="number" min="1" max="80" value={card.maxQuantity} onChange={(maxQuantity) => updateCard(card.id, { maxQuantity })} />}
@@ -204,7 +217,7 @@ export default function ManualOrderCatalogPage() {
 
     {message && <p role="status" className={`rounded-xl p-3 text-sm ${message.startsWith('Saved.') ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900'}`}>{message}</p>}
     {loadError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">Could not load all current settings.</p>}
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-white/95 px-4 py-3 md:left-64">
+    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-white/95 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:left-64">
       <div className="mx-auto flex max-w-5xl items-center gap-3"><Button type="submit" disabled={busy || !dirty} className="gap-2"><Save size={16} /> {busy ? 'Saving…' : 'Save changes now'}</Button>{dirty && !busy && <span className="text-xs text-amber-700">Unsaved changes · saving automatically</span>}{message.startsWith('Saved.') && <span className="inline-flex items-center gap-1 text-xs text-green-700"><Check size={15} /> Saved</span>}{message && !message.startsWith('Saved.') && <span role="alert" className="text-xs text-red-700">{message}</span>}</div>
     </div>
   </form>

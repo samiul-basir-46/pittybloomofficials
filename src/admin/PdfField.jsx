@@ -78,7 +78,7 @@ export default function PdfField({ value, onChange }) {
 
   useEffect(() => {
     mounted.current = true
-    bookStore.list().then(setUploadedBooks).catch(() => {})
+    bookStore.list().then((rows) => { if (mounted.current) setUploadedBooks(rows) }).catch(() => {})
     return () => { mounted.current = false }
   }, [])
 

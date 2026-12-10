@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom'
 import Header from './Header'
 import Footer from './Footer'
 import CartToast from '../ui/CartToast'
+import PendingPaymentBanner from '../ui/PendingPaymentBanner'
 import OpeningAnimation from './OpeningAnimation'
 
 export default function Layout() {
@@ -27,7 +28,7 @@ export default function Layout() {
         entry.target.classList.add('motion-visible')
         observer.unobserve(entry.target)
       })
-    }, { threshold: 0.12, rootMargin: '0px 0px -5% 0px' })
+    }, { threshold: 0.01, rootMargin: '0px 0px 40px 0px' })
 
     const isRevealTarget = (element) =>
       element.matches('[data-motion-item]') || (element.tagName === 'SECTION' && element.parentElement?.parentElement === main)
@@ -51,9 +52,10 @@ export default function Layout() {
   }, [pathname])
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex min-h-dvh flex-col">
       <OpeningAnimation />
       {!isAccountPage && !isManualOrderPage && <Header />}
+      <PendingPaymentBanner />
       {/* key={pathname} remounts the wrapper on every page change, so each new page slides up and fades in */}
       <main className="flex-1 overflow-x-clip">
         <div key={pathname} className="motion-safe:animate-page-in">

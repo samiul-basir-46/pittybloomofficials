@@ -15,9 +15,10 @@ import { navLinks } from '../layout/navLinks'
 import { ABOUT_LAYOUT, SITE } from '../config/site'
 import { frameSizeIdFor } from '../utils/frameSizeMapping'
 import { parseOptions } from '../utils/options'
+import { requiredAdvanceFor } from '../utils/advancePayment'
 import { MANUAL_ORDER_CATALOG_DEFAULTS } from '../../pages/manual-order/catalog'
 import { adminAuth, adminDb, auth, db, firebaseConfigured } from './firebaseClient'
-import { collection as fsCollection, deleteDoc, doc, getDoc, getDocs, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where } from 'firebase/firestore'
+import { collection as fsCollection, deleteDoc, doc, documentId, getDoc, getDocs, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where } from 'firebase/firestore'
 
 const collection = (key, seed, sort = (items) => items) => ({
   list: async () => sort(await store.get(key, seed)),
@@ -75,13 +76,13 @@ export const moreProductsApi = {
   list: async () => {
     let items = (await moreProductsCollection.list()).map(normalizeMiniTile)
     if (!(await store.get(SONG_BOOK_TILE_MIGRATION_KEY, false))) {
-      if (items.some(isSongBookTile)) await store.set(SONG_BOOK_TILE_MIGRATION_KEY, true)
-      else {
-        const book = (await getSongBooks())[0]
+      if (items.some(isSongBookTile)) {
+        try { await store.set(SONG_BOOK_TILE_MIGRATION_KEY, true) } catch { /* visitors cannot write */ }
+      } else {
+        const book = (await getSongBooks().catch(() => []))[0]
         if (book) {
           const tile = songBookTile(book)
-          await moreProductsCollection.save(tile)
-          await store.set(SONG_BOOK_TILE_MIGRATION_KEY, true)
+          try { await moreProductsCollection.save(tile); await store.set(SONG_BOOK_TILE_MIGRATION_KEY, true) } catch { /* visitors cannot write; show the tile anyway */ }
           items = sortMoreProducts([...items, { ...tile, order: (items.length + 1) * 10 }])
         }
       }
@@ -252,7 +253,7 @@ export const productsApi = {
 }
 export const frameProductsApi = collection('frameProducts', frameProducts, (items) => [...items].sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99)))
 export const addonsApi = collection('addons', addons)
-const localOrdersApi = collection('orders', [], (items) => [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt)))
+const localOrdersApi = collection('orders', [], (items) => [...items].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))))
 const changeLocalOrderStatus = async (id, status, fields = {}) => {
   const order = (await localOrdersApi.list()).find((item) => item.id === id)
   if (!order) throw new Error('Order not found.')
@@ -264,14 +265,15 @@ const dhakaOrderDay = (date = new Date()) => {
   }).formatToParts(date).map(({ type, value }) => [type, value]))
   return `${parts.year}${parts.month}${parts.day}`
 }
-const nextLocalOrderId = async () => {
+const nextLocalOrderId = async (prefix = '') => {
   const day = dhakaOrderDay()
   const orders = await localOrdersApi.list()
+  const pattern = new RegExp(`^PB-${day}-${prefix}(\\d+)$`)
   const highest = orders.reduce((max, order) => {
-    const match = order.id?.match(new RegExp(`^PB-${day}-(\\d+)$`))
+    const match = order.id?.match(pattern)
     return match ? Math.max(max, Number(match[1])) : max
   }, 0)
-  return `PB-${day}-${String(highest + 1).padStart(2, '0')}`
+  return `PB-${day}-${prefix}${String(highest + 1).padStart(2, '0')}`
 }
 const withoutUndefined = (value) => JSON.parse(JSON.stringify(value ?? {}))
 const requireSignedIn = () => {
@@ -316,12 +318,21 @@ export const ordersApi = !firebaseConfigured ? {
     return () => { active = false }
   },
   watch: (onChange) => {
-    void localOrdersApi.list().then(onChange)
-    return () => {}
+    let active = true
+    void localOrdersApi.list().then((orders) => { if (active) onChange(orders) })
+    return () => { active = false }
   },
   watchOne: (id, onChange) => {
-    void localOrdersApi.list().then((orders) => onChange(orders.find((order) => order.id === id) ?? null))
-    return () => {}
+    let active = true
+    void localOrdersApi.list().then((orders) => { if (active) onChange(orders.find((order) => order.id === id) ?? null) })
+    return () => { active = false }
+  },
+  watchPublicById: (id, onChange) => {
+    const clean = String(id || '').trim().replace(/^#+/, '').toUpperCase()
+    if (!clean) { onChange(null); return () => {} }
+    let active = true
+    void localOrdersApi.list().then((orders) => { if (active) onChange(orders.find((order) => String(order.id || '').toUpperCase() === clean) ?? null) })
+    return () => { active = false }
   },
   updateStatus: changeLocalOrderStatus,
   recordShipment: async (id, fields) => {
@@ -331,6 +342,14 @@ export const ordersApi = !firebaseConfigured ? {
   },
   place: async (order) => {
     const id = await nextLocalOrderId()
+    const total = Math.max(0, Math.round(Number(order.total) || 0))
+    const advanceRequired = requiredAdvanceFor(order)
+    const saved = { ...order, id, advanceRequired, advancePaid: Number(order.advancePaid) || 0, remainingDue: Math.max(0, total - (Number(order.advancePaid) || 0)), paymentStatus: order.paymentStatus || 'not_submitted' }
+    await localOrdersApi.save(saved)
+    return saved
+  },
+  createManual: async (order) => {
+    const id = await nextLocalOrderId('M')
     const saved = { ...order, id }
     await localOrdersApi.save(saved)
     return saved
@@ -348,7 +367,7 @@ export const ordersApi = !firebaseConfigured ? {
       await setDoc(doc(adminDb, 'orders', imported.id), imported)
       remote.push(imported)
     }
-    return remote.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)))
+    return remote.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
   },
   watchAdmin: (onChange, onError) => {
     let active = true
@@ -377,20 +396,29 @@ export const ordersApi = !firebaseConfigured ? {
   },
   watch: (onChange, onError) => {
     const user = requireSignedIn()
+    const queries = customerOrderQueries(user)
     const snapshots = new Map()
-    const unsubscribers = customerOrderQueries(user).map((customerQuery, index) => onSnapshot(customerQuery, (snapshot) => {
+    let closed = false
+    let seq = 0
+    const unsubscribers = queries.map((customerQuery, index) => onSnapshot(customerQuery, (snapshot) => {
       snapshots.set(index, snapshot)
-      if (snapshots.size === customerOrderQueries(user).length) {
+      if (snapshots.size === queries.length) {
+        const currentSeq = ++seq
         void claimMatchingLegacyOrders(customerOrdersFromSnapshots([...snapshots.values()]), user)
-          .then(onChange)
-          .catch(onError)
+          .then((orders) => { if (!closed && currentSeq === seq) onChange(orders) })
+          .catch((error) => { if (!closed) onError?.(error) })
       }
     }, onError))
-    return () => unsubscribers.forEach((unsubscribe) => unsubscribe())
+    return () => { closed = true; unsubscribers.forEach((unsubscribe) => unsubscribe()) }
   },
   watchOne: (id, onChange, onError) => {
     requireSignedIn()
     return onSnapshot(doc(db, 'orders', id), (snapshot) => onChange(snapshot.exists() ? snapshot.data() : null), onError)
+  },
+  watchPublicById: (id, onChange, onError) => {
+    const clean = String(id || '').trim().replace(/^#+/, '').toUpperCase()
+    if (!clean || clean.includes('/')) { onChange(null); return () => {} }
+    return onSnapshot(doc(db, 'orders', clean), (snapshot) => onChange(snapshot.exists() ? snapshot.data() : null), onError)
   },
   updateStatus: async (id, status, fields = {}) => {
     const localOrder = (await localOrdersApi.list()).find((order) => order.id === id)
@@ -421,6 +449,42 @@ export const ordersApi = !firebaseConfigured ? {
     const clean = withoutUndefined(next)
     await setDoc(ref, clean)
     return clean
+  },
+  // Allocates a short daily manual-order ID (PB-YYMMDD-M01, M02...) without colliding with website (01) or guest (G01) orders.
+  createManual: async (order) => {
+    const day = dhakaOrderDay()
+    const prefix = `PB-${day}-M`
+    const endPrefix = `PB-${day}-N`
+    const ref = fsCollection(adminDb, 'orders')
+    const snapshot = await getDocs(query(ref, where(documentId(), '>=', prefix), where(documentId(), '<', endPrefix)))
+    const pattern = new RegExp(`^PB-${day}-M(\\d+)$`)
+    const highest = snapshot.docs.reduce((max, entry) => {
+      const match = entry.id.match(pattern)
+      return match ? Math.max(max, Number(match[1]) || 0) : max
+    }, 0)
+    const user = adminAuth?.currentUser
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const id = `PB-${day}-M${String(highest + 1 + attempt).padStart(2, '0')}`
+      const targetRef = doc(adminDb, 'orders', id)
+      const created = await runTransaction(adminDb, async (transaction) => {
+        const existing = await transaction.get(targetRef)
+        if (existing.exists()) return null
+        const clean = withoutUndefined({
+          ...order,
+          id,
+          ownerUid: order.ownerUid || user?.uid || 'admin',
+          customer: {
+            ...order.customer,
+            ...(order.customer?.uid ? { uid: order.customer.uid } : {}),
+            ...(order.customer?.email ? { email: order.customer.email, contactEmail: order.customer.email } : {}),
+          },
+        })
+        transaction.set(targetRef, clean)
+        return clean
+      })
+      if (created) return created
+    }
+    throw new Error('Could not assign a manual order number right now. Please try again.')
   },
   // Writes only the shipment fields so a courier hand-off never rewrites (or trips over) the rest of the order.
   recordShipment: async (id, fields) => {
@@ -453,15 +517,21 @@ export const ordersApi = !firebaseConfigured ? {
       const sequenceSnapshot = await transaction.get(counterRef)
       const sequenceNumber = (sequenceSnapshot.exists() ? Number(sequenceSnapshot.data().count) : 0) + 1
       const id = `PB-${day}-${String(sequenceNumber).padStart(2, '0')}`
-      placedOrder = {
+      const total = Math.max(0, Math.round(Number(order.total) || 0))
+      const advanceRequired = requiredAdvanceFor(order)
+      placedOrder = withoutUndefined({
         ...order,
         id,
         ownerUid: user.uid,
         sequenceDay: day,
         sequenceNumber,
         submissionKey: requestKey,
+        advanceRequired,
+        advancePaid: 0,
+        remainingDue: total,
+        paymentStatus: 'not_submitted',
         customer: { ...order.customer, uid: user.uid, contactEmail: order.customer?.email || '', email: user.email || '' },
-      }
+      })
 
       transaction.set(counterRef, { count: sequenceNumber, lastOrderId: id, updatedAt: new Date().toISOString() })
       transaction.set(doc(db, 'orders', id), placedOrder)

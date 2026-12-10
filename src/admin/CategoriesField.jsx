@@ -5,7 +5,13 @@ import { getMagazineCategories } from '../shared/services/contentService'
 // Pick which Magazines-page filters a magazine appears under. The filters themselves are edited in Admin → Magazine filters.
 export default function CategoriesField({ value, onChange }) {
   const [categories, setCategories] = useState(null)
-  useEffect(() => { getMagazineCategories().then(setCategories).catch(() => setCategories([])) }, [])
+  useEffect(() => {
+    let active = true
+    getMagazineCategories()
+      .then((rows) => { if (active) setCategories(rows) })
+      .catch(() => { if (active) setCategories([]) })
+    return () => { active = false }
+  }, [])
   const selected = Array.isArray(value) ? value : []
   const toggle = (id) => onChange(selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id])
   if (!categories) return <p className="text-sm text-ink/55">Loading filters…</p>

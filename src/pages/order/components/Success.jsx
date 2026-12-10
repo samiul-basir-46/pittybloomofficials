@@ -1,12 +1,14 @@
+import { Link } from 'react-router-dom'
 import { CheckCircle2 } from 'lucide-react'
 import InvoiceButton from '../../../shared/invoice/InvoiceButton'
-import { formatPrice } from '../../../shared/utils/format'
+import OrderConfirmationNotes from '../../../shared/ui/OrderConfirmationNotes'
+import AdvancePaymentChoiceCard from '../../../shared/ui/AdvancePaymentChoiceCard'
 
-// Shown only after the order has been saved. Nothing else is on this screen on purpose.
+// Shown only after the order has been saved.
 export default function Success({ orderId, total, order }) {
-  const advanceAmount = Math.ceil((Number(total) || 0) * 0.3)
+  const orderRecord = order ?? { id: orderId, total, items: [{ kind: 'magazine' }] }
   return (
-    <div role="status" className="mx-auto max-w-xl rounded-3xl border border-sand bg-white p-8 text-center shadow-sm sm:p-12">
+    <div role="status" className="mx-auto max-w-xl rounded-3xl border border-sand bg-white p-6 text-center shadow-sm sm:p-12">
       <span className="mx-auto grid size-20 place-items-center rounded-full bg-green-50 text-green-600">
         <CheckCircle2 size={40} />
       </span>
@@ -14,11 +16,14 @@ export default function Success({ orderId, total, order }) {
       <p className="mt-3 text-ink/70">
         Order ID: <strong className="text-ink">{orderId}</strong>
       </p>
-      <div className="mt-6 rounded-2xl border border-brand/20 bg-[#FFFAF8] p-5 text-left">
-        <p className="text-sm font-semibold text-brand">After reviewing your design draft</p>
-        <p className="mt-1 text-sm leading-6 text-ink/70">After we share your design draft, please pay <strong>{formatPrice(advanceAmount)}</strong> (30% of your total) to proceed with your order. Our team will send the payment details using the contact information you provided.</p>
+      <AdvancePaymentChoiceCard order={orderRecord} className="mt-6" />
+      <OrderConfirmationNotes order={orderRecord} total={total} showAdvance showDraftNotice className="mt-5" />
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        <Link to={`/account?order=${encodeURIComponent(orderId)}`} className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-5 text-sm font-semibold text-white transition hover:opacity-90">
+          View in My Orders
+        </Link>
+        {order && <InvoiceButton order={order} className="justify-center" />}
       </div>
-      {order && <InvoiceButton order={order} className="mt-6 justify-center" />}
     </div>
   )
 }

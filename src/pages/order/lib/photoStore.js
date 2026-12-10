@@ -12,20 +12,50 @@ const pendingWrites = new Map()
 const writeFailures = new Map()
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
-const openDb = () => new Promise((resolve, reject) => {
-  if (!globalThis.indexedDB) return reject(new Error('IndexedDB is unavailable'))
-  const request = indexedDB.open(DB_NAME, DB_VERSION)
-  request.onupgradeneeded = () => request.result.createObjectStore(STORE_NAME, { keyPath: 'id' })
-  request.onsuccess = () => resolve(request.result)
-  request.onerror = () => reject(request.error)
-})
+let sharedDbPromise = null
+const openDb = () => {
+  if (sharedDbPromise) return sharedDbPromise
+  sharedDbPromise = new Promise((resolve, reject) => {
+    if (!globalThis.indexedDB) {
+      sharedDbPromise = null
+      return reject(new Error('IndexedDB is unavailable'))
+    }
+    const request = indexedDB.open(DB_NAME, DB_VERSION)
+    request.onupgradeneeded = () => {
+      if (!request.result.objectStoreNames.contains(STORE_NAME)) {
+        request.result.createObjectStore(STORE_NAME, { keyPath: 'id' })
+      }
+    }
+    request.onblocked = () => {
+      sharedDbPromise = null
+      reject(new Error('IndexedDB is blocked'))
+    }
+    request.onsuccess = () => {
+      const db = request.result
+      db.onversionchange = () => { db.close(); sharedDbPromise = null }
+      db.onclose = () => { sharedDbPromise = null }
+      resolve(db)
+    }
+    request.onerror = () => {
+      sharedDbPromise = null
+      reject(request.error)
+    }
+  })
+  return sharedDbPromise
+}
 const withStore = async (mode, action) => {
   const db = await openDb()
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, mode)
+    let tx
+    try { tx = db.transaction(STORE_NAME, mode) }
+    catch (error) {
+      sharedDbPromise = null
+      return reject(error)
+    }
     const result = action(tx.objectStore(STORE_NAME))
-    tx.oncomplete = () => { db.close(); resolve(result?.result) }
-    tx.onerror = () => { db.close(); reject(tx.error) }
+    tx.oncomplete = () => resolve(result?.result)
+    tx.onerror = () => reject(tx.error || new Error('IndexedDB transaction failed'))
+    tx.onabort = () => reject(tx.error || new Error('IndexedDB transaction aborted'))
   })
 }
 
@@ -46,7 +76,7 @@ export const photoStore = {
       result.added.push(photo)
       if (url) objectUrls.set(id, url)
       // Cache remains usable in the current visit if persistent storage is unavailable.
-      const write = withStore('readwrite', (store) => store.put({ id, name: file.name, size: file.size, type: file.type, blob: file }))
+      const write = withStore('readwrite', (store) => store.put({ id, name: file.name, size: file.size, type, blob: file }))
         .then((result) => { writeFailures.delete(id); return result }, (error) => { writeFailures.set(id, error); throw error })
         .finally(() => pendingWrites.delete(id))
       pendingWrites.set(id, write)
@@ -106,7 +136,13 @@ export const photoStore = {
     const ids = keys.flatMap((key) => (cache.get(key) ?? []).map((p) => p.id))
     // Browsers (iPhone Safari especially) can be very slow saving many big files locally. The files are still in
     // memory for the upload, so never wait on that local copy for more than a few seconds.
-    if (hasIndexedDB) await Promise.race([Promise.allSettled(ids.map((id) => pendingWrites.get(id)).filter(Boolean)), new Promise((resolve) => setTimeout(resolve, 8000))])
+    if (hasIndexedDB) {
+      let waitTimer
+      await Promise.race([
+        Promise.allSettled(ids.map((id) => pendingWrites.get(id)).filter(Boolean)),
+        new Promise((resolve) => { waitTimer = setTimeout(resolve, 8000) }),
+      ]).finally(() => clearTimeout(waitTimer))
+    }
     const failed = ids.find((id) => writeFailures.has(id))
     if (failed && !firebaseConfigured) throw writeFailures.get(failed)
     if (firebaseConfigured) {
@@ -189,9 +225,10 @@ async function uploadWithRetry(photo, file) {
     const timer = setTimeout(() => controller.abort(), 120000)
     try {
       const token = await auth.currentUser.getIdToken()
+      const uploadType = photo.type || orderImageType(file) || (file?.type?.startsWith('image/') ? file.type : '') || 'image/jpeg'
       const response = await fetch(`${MEDIA_API}/media/${encodeURIComponent(photo.id)}`, {
         method: 'PUT',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': photo.type || file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(photo.name) },
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': uploadType, 'X-File-Name': encodeURIComponent(photo.name) },
         body: file,
         signal: controller.signal,
       })

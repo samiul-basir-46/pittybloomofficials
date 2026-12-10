@@ -7,15 +7,23 @@ const SESSION_KEY = 'pittybloom-visit-session'
 const HEARTBEAT_MS = 30_000
 const ONLINE_WINDOW_MS = 90_000
 
+const generateId = () => {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
+  if (globalThis.crypto?.getRandomValues) {
+    return Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+}
+
 function sessionId() {
   try {
     let id = sessionStorage.getItem(SESSION_KEY)
     if (!id) {
-      id = crypto.randomUUID()
+      id = generateId()
       sessionStorage.setItem(SESSION_KEY, id)
     }
     return id
-  } catch { return crypto.randomUUID() }
+  } catch { return generateId() }
 }
 
 export function startVisitorTracking() {
@@ -42,7 +50,10 @@ export function startVisitorTracking() {
 }
 
 export function watchVisitorStats(onChange, onError) {
-  if (!firebaseConfigured || !db) return () => onChange({ online: 0, total: 0, unavailable: true })
+  if (!firebaseConfigured || !db) {
+    onChange({ online: 0, total: 0, unavailable: true })
+    return () => {}
+  }
   let presenceRows = []
   let online = 0
   let total = 0

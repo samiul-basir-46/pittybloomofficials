@@ -39,7 +39,7 @@ export function Input({ name, label, required, hint, error, multiline, onChange,
       <Tag
         id={`f-${name}`}
         name={name}
-        className={controlClass(error)}
+        className={props.type === 'date' ? `${controlClass(error)} block min-h-[48px] min-w-0 appearance-none` : controlClass(error)}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `e-${name}` : undefined}
         onChange={(e) => onChange(e.target.value)}

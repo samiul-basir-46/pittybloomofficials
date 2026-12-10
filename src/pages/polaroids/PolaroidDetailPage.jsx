@@ -21,7 +21,6 @@ export default function PolaroidDetailPage() {
   useEffect(() => { setQty((current) => Math.max(minimum, current)) }, [minimum])
   if (loading) return <p className="py-32 text-center text-ink/60">Loading…</p>
   if (!item) return <p className="py-32 text-center text-ink/60">This Polaroid was not found.</p>
-  const price = Number(item.unitPrice) || 0
   const amount = Math.max(qty, minimum)
   const priced = polaroidPricing(item, amount)
   const go = (cart) => navigate(`/polaroids/order?item=${encodeURIComponent(item.id)}&qty=${amount}${cart ? '&mode=cart' : ''}`)
