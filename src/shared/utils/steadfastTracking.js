@@ -307,7 +307,13 @@ export function buildTrackingTimeline(order) {
   const dispatchedAt = parseSteadfastTimestamp(order.dispatchDate)
     || firstTimestamp((e) => e.status === 'Shipped' || e.eventType === 'dispatch')
     || (orderStatus === 'Shipped' && !order.courierStatusUpdatedAt ? parseSteadfastTimestamp(order.statusUpdatedAt) : '')
-  const inTransitAt = firstTimestamp((e) => e.stage === 'in_transit')
+  // Steadfast's webhook/status API only ever reports courier status as one of in_review, pending, delivered,
+  // partial_delivered, cancelled or unknown — it never tells us "in transit" or "out for delivery" by name. A free-text
+  // tracking_message happens to say so sometimes (matched above), but most parcels never get one. So once Steadfast
+  // itself reports `pending` ("with the courier, not yet delivered"), treat that as "In Transit" too — otherwise the
+  // tracker gets stuck on "Dispatched" for the whole trip even though the parcel is genuinely moving.
+  const pendingSince = courierStatus === 'pending' ? parseSteadfastTimestamp(order.courierStatusUpdatedAt || order.lastTrackingSyncAt) : ''
+  const inTransitAt = firstTimestamp((e) => e.stage === 'in_transit' || e.courierStatus === 'pending') || pendingSince
   const outForDeliveryAt = firstTimestamp((e) => e.stage === 'out_for_delivery')
   const deliveredAt = parseSteadfastTimestamp(order.completedAt)
     || firstTimestamp((e) => e.status === 'Delivered' || e.courierStatus === 'delivered' || e.stage === 'delivered')
