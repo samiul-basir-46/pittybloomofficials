@@ -233,4 +233,85 @@ describe('guest multi-product order endpoint', () => {
     expect(body.order.deliveryCharge).toBe(120)
     expect(body.order.total).toBe(499 + 300 + 120)
   })
+
+  it('prices guest Photo Strip orders with combo + single remainder (4→140, 5→180, 6→180)', async () => {
+    const now = new Date()
+    const date = minimumDeliveryDate({ area: 'inside', now })
+    const runCase = async (quantity, hexChar) => {
+      const key = hexChar.repeat(32)
+      const stripPhotoId = '9'.repeat(32)
+      const stripPhoto = { id: stripPhotoId, name: 'strip.jpg', size: 150, type: 'image/jpeg', storageKey: `manual-orders/${key}/${stripPhotoId}` }
+      const fetchMock = vi.fn(async (url, options = {}) => {
+        const target = String(url)
+        if (target.endsWith(':runQuery')) return jsonResponse([{ readTime: '2026-01-01T00:00:00Z' }])
+        if (target.includes('/contentData/products--photo-strip')) {
+          return jsonResponse({
+            fields: {
+              value: {
+                mapValue: {
+                  fields: {
+                    id: { stringValue: 'photo-strip' },
+                    name: { stringValue: 'Photo Strip' },
+                    status: { stringValue: 'Available' },
+                    unitPrice: { integerValue: '40' },
+                    packs: {
+                      arrayValue: {
+                        values: [
+                          values({ id: 'p3', pieces: 3, price: 100 }),
+                          values({ id: 'p6', pieces: 6, price: 180 }),
+                        ],
+                      },
+                    },
+                    designs: {
+                      arrayValue: {
+                        values: [values({ id: 'strip-1', name: 'Classic', image: 'https://example.test/strip.jpg' })],
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          })
+        }
+        if (target.includes('/contentData/orderSettings--singleton')) {
+          return jsonResponse({ fields: { value: values({ insideDhakaCharge: 70, outsideDhakaCharge: 120 }) } })
+        }
+        if (target.includes('/contentData/')) return jsonResponse({ error: { status: 'NOT_FOUND' } }, 404)
+        if (target.includes('/orders?documentId=') && options.method === 'POST') return jsonResponse({ name: 'PB-TEST' })
+        throw new Error(`Unexpected fetch in test: ${target}`)
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      const env = {
+        FIREBASE_PROJECT_ID: 'test-project',
+        MEDIA_BUCKET: {
+          head: vi.fn(async (storageKey) => storageKey === stripPhoto.storageKey ? { size: stripPhoto.size, httpMetadata: { contentType: stripPhoto.type } } : null),
+        },
+      }
+      const req = new Request('https://worker.test/guest-orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          submissionKey: key,
+          customer: { name: 'Tania', instagram: 'tania.bd', whatsapp: '01712345678' },
+          delivery: { recipient: 'Tania', phone: '01712345678', address: 'Mirpur 10', city: 'Dhaka', area: 'inside', date },
+          items: [{ type: 'photo-strip', quantity, designId: 'strip-1', photos: [stripPhoto] }],
+        }),
+      })
+      const res = await handleGuestOrder(req, env, {})
+      expect(res.status).toBe(201)
+      return (await res.json()).order
+    }
+
+    const order4 = await runCase(4, 'b')
+    expect(order4.otherTotal).toBe(140)
+    expect(order4.total).toBe(140 + 70)
+
+    const order5 = await runCase(5, 'c')
+    expect(order5.otherTotal).toBe(180)
+    expect(order5.total).toBe(180 + 70)
+
+    const order6 = await runCase(6, 'd')
+    expect(order6.otherTotal).toBe(180)
+    expect(order6.total).toBe(180 + 70)
+  })
 })

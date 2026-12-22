@@ -480,7 +480,7 @@ function StatusPill({ status }) {
 
 export default function Dashboard() {
   const [visitorStats, setVisitorStats] = useState(null)
-  useEffect(() => watchVisitorStats(setVisitorStats, () => {}), [])
+  useEffect(() => watchVisitorStats(setVisitorStats, (err) => console.warn('[VisitorStats]', err)), [])
   const ordersQuery = useOrders()
   const settingsQuery = useAsync(getOrderSettings)
   const now = useMemo(() => new Date(), [])
@@ -662,9 +662,17 @@ export default function Dashboard() {
           value={visitorStats?.online ?? '—'}
           isNumeric={typeof visitorStats?.online === 'number'}
           icon={Users}
-          pillText={visitorStats?.total != null ? `${visitorStats.total.toLocaleString()} visits` : 'Live feed'}
+          pillText={typeof visitorStats?.total === 'number' ? `${visitorStats.total.toLocaleString()} visits` : 'Live feed'}
           pillTone="positive"
-          subText="active on storefront"
+          subText={
+            visitorStats?.online > 0 && (visitorStats.ordering > 0 || visitorStats.browsing > 0)
+              ? visitorStats.ordering > 0 && visitorStats.browsing > 0
+                ? `${visitorStats.ordering} on order form · ${visitorStats.browsing} browsing`
+                : visitorStats.ordering > 0
+                  ? `${visitorStats.ordering} on order form right now`
+                  : `${visitorStats.browsing} browsing storefront`
+              : 'active on storefront'
+          }
           live
           delay={220}
         />

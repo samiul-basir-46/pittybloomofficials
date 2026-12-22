@@ -9,7 +9,7 @@ import { useCart } from '../../shared/context/CartContext'
 import { customerProfileApi, getActiveAddons, getFrameDesigns, getMagazine, getOccasions, getOrderSettings, getProducts, getSizes, ordersApi } from '../../shared/services/contentService'
 import { formatPrice } from '../../shared/utils/format'
 import { parseOptions } from '../../shared/utils/options'
-import { polaroidPricing, validPacks } from '../polaroids/packs'
+import { photoStripPricing, polaroidPricing, validPacks } from '../polaroids/packs'
 import { STEPS } from './data'
 import { sizesForMagazine } from '../magazine-detail/data'
 import { buildCopies, defaultSizeFor, getFormats, sizesFor, withFields } from './lib/copies'
@@ -188,12 +188,14 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
     const hasQuantityPricing = ['polaroids', 'photo-strip'].includes(a.id)
     const unitPrice = hasQuantityPricing ? Number(product?.unitPrice) || 0 : Number(option?.price ?? a.price) || 0
     const packs = hasQuantityPricing ? validPacks(product) : []
-    const pricing = hasQuantityPricing ? polaroidPricing({ ...product, unitPrice }, quantity) : null
+    const pricing = hasQuantityPricing
+      ? (a.id === 'photo-strip' ? photoStripPricing({ ...product, unitPrice }, quantity) : polaroidPricing({ ...product, unitPrice }, quantity))
+      : null
     const price = hasQuantityPricing && packs.length ? pricing.total : unitPrice
     const qty = hasQuantityPricing && packs.length ? 1 : quantity
     const designList = a.id === 'frame' ? frameDesigns : a.id === 'photo-strip' ? (product?.designs ?? []) : []
     const design = designList.find((item) => item.id === detail.designId && (a.id !== 'frame' || !option?.id || item.sizeId === option.id))
-    const optionLabel = hasQuantityPricing ? `${quantity} ${a.id === 'photo-strip' ? 'strip' : 'piece'}${quantity === 1 ? '' : 's'}${pricing.applied ? ` · offer ${pricing.applied.pieces}+` : ` · ${formatPrice(unitPrice)} each`}` : option?.label || 'Add-on'
+    const optionLabel = hasQuantityPricing ? `${quantity} ${a.id === 'photo-strip' ? 'strip' : 'piece'}${quantity === 1 ? '' : 's'}${pricing?.breakdown ? ` · ${pricing.breakdown}` : pricing.applied ? ` · offer ${pricing.applied.pieces}+` : ` · ${formatPrice(unitPrice)} each`}` : option?.label || 'Add-on'
     return { ...a, ...detail, qty, requestedQty: quantity, product, price, design, optionLabel }
   }), [addons, draft.addons, draft.addonDetails, products, frameDesigns])
   const totals = calcTotals({ copies, addons: chosenAddons, location: draft.delivery.location, date: draft.delivery.date, settings, now })

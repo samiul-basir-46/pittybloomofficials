@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Layout from './shared/layout/Layout'
 import ScrollToTop from './shared/layout/ScrollToTop'
 import HomePage from './pages/home/HomePage'
@@ -59,10 +59,12 @@ const PhotoStripSettingsPage = lazy(() => import('./admin/PhotoStripSettingsPage
 const AddOrderPage = lazy(() => import('./admin/AddOrderPage'))
 const StickerSettingsPage = lazy(() => import('./admin/StickerSettingsPage'))
 import { AdminAuthProvider } from './admin/AdminAuthContext'
-import { startVisitorTracking } from './shared/services/visitorAnalytics'
+import { notifyVisitorRoute, startVisitorTracking } from './shared/services/visitorAnalytics'
 
 export default function App() {
+  const { pathname } = useLocation()
   useEffect(() => startVisitorTracking(), [])
+  useEffect(() => notifyVisitorRoute(pathname), [pathname])
   return (
     <>
       <ScrollToTop />
@@ -122,6 +124,7 @@ export default function App() {
             <Route key={s.path} path={s.path} element={<ItemManager key={s.path} {...s} />} />
           ))}
           <Route path="orders" element={<OrdersPage />} />
+          <Route path="dispatched-orders" element={<OrdersPage fixedView="dispatched" />} />
           <Route path="advance-payments" element={<AdvancePaymentsPage />} />
           <Route path="advance-payment-settings" element={<AdvancePaymentSettingsPage />} />
           <Route path="completed-orders" element={<OrdersPage fixedView="completed" />} />

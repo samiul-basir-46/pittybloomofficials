@@ -4,7 +4,7 @@ import QtyStepper from '../../../shared/ui/QtyStepper'
 import { formatPrice } from '../../../shared/utils/format'
 import { parseOptions } from '../../../shared/utils/options'
 import { photoStore } from '../lib/photoStore'
-import { polaroidPricing, validPacks } from '../../polaroids/packs'
+import { photoStripPricing, polaroidPricing, validPacks } from '../../polaroids/packs'
 
 const newKey = (label) => `${label}-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`
 
@@ -36,7 +36,9 @@ export default function AddonConfigurator({ addon, product, details, designs = [
   const minimumQty = isPolaroids ? Math.max(1, Number(product?.minQuantity) || 9) : 1
   const price = hasQuantityPricing ? Number(product?.unitPrice) || 0 : (selectedOption?.price ?? Number(addon.price)) || 0
   const packs = hasQuantityPricing ? validPacks(product) : []
-  const pricing = hasQuantityPricing ? polaroidPricing({ ...product, unitPrice: price }, Number(details.qty) || minimumQty) : null
+  const pricing = hasQuantityPricing
+    ? (isPhotoStrip ? photoStripPricing({ ...product, unitPrice: price }, Number(details.qty) || minimumQty) : polaroidPricing({ ...product, unitPrice: price }, Number(details.qty) || minimumQty))
+    : null
   const productDesigns = isPhotoStrip ? (Array.isArray(product?.designs) ? product.designs : []).filter((design) => design?.id && design.image) : designs
   const photoMetadata = (key) => photoStore.list(key).map(({ id, name, size, type, storageKey }) => ({ id, name, size, type, storageKey }))
 

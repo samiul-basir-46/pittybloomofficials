@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
-import { ArrowDownToLine, ArrowLeft, Check, Copy, ExternalLink, Instagram, LoaderCircle, Mail, MapPin, MessageCircle, Package, Pencil, RefreshCw, Send, ShieldAlert, ShieldCheck, ShieldQuestion, Trash2, UserRound } from 'lucide-react'
+import { ArrowDownToLine, ArrowLeft, Check, ChevronDown, Clock3, Copy, ExternalLink, Instagram, LoaderCircle, Mail, MapPin, MessageCircle, Package, Pencil, Plus, RefreshCw, Send, ShieldAlert, ShieldCheck, ShieldQuestion, Trash2, Truck, UserRound, X } from 'lucide-react'
 import SmartImage from '../shared/ui/SmartImage'
 import useAsync from '../shared/hooks/useAsync'
 import { addonsApi, getMagazines, getOrderSettings, ordersApi } from '../shared/services/contentService'
@@ -14,20 +14,60 @@ import { photoStore } from '../pages/order/lib/photoStore'
 import { adminAuth } from '../shared/services/firebaseClient'
 import { useAdminAuth } from './AdminAuthContext'
 import { longDate } from '../pages/order/lib/pricing'
-import { checkSteadfastFraud, createSteadfastConsignment, evaluateFraudRisk, normalizeBangladeshPhone } from './steadfastApi'
-import { dispatchOrder } from './dispatchFlow'
+import { checkSteadfastFraud, createSteadfastConsignment, evaluateFraudRisk, fetchSteadfastWebhookLogs, normalizeBangladeshPhone, refreshSteadfastStatus } from './steadfastApi'
+import { dispatchOrder, hasShipment } from './dispatchFlow'
+import { courierStatusMeta, safeSteadfastTrackingUrl } from '../shared/utils/steadfastTracking'
 import { downloadPhotoZip } from './photoZip'
 import { copyText } from './clipboard'
 import InvoiceButton from '../shared/invoice/InvoiceButton'
 import { paymentSummaryFor } from '../shared/utils/advancePayment'
 import { syncOrderPaymentFields } from '../shared/services/advancePaymentService'
+import OrderItemAddPanel from './OrderItemAddPanel'
 
 const Card = ({ title, aside, children, className = '' }) => (
-  <section className={`rounded-2xl border border-sand bg-white p-5 shadow-sm sm:p-6 ${className}`}>
-    {(title || aside) && <div className="mb-5 flex items-center justify-between gap-3"><h2 className="text-xs font-semibold uppercase tracking-[.12em] text-ink/60">{title}</h2>{aside}</div>}
+  <section className={`min-w-0 rounded-2xl border border-sand bg-white p-4 shadow-sm sm:p-6 ${className}`}>
+    {(title || aside) && <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5 sm:mb-5"><h2 className="text-xs font-semibold uppercase tracking-[.12em] text-ink/60">{title}</h2>{aside}</div>}
     {children}
   </section>
 )
+
+const WEBHOOK_EVENT_LABEL = {
+  delivery_status: 'Delivery status',
+  tracking_update: 'Tracking update',
+  consignment_update: 'Consignment updated',
+  pickup_request: 'Pickup request',
+  cancel_request: 'Cancel request',
+  return_request: 'Return request',
+  return_list_accepted: 'Return accepted',
+  payment_request: 'Payout request',
+  user_update: 'Account update',
+}
+
+const WEBHOOK_OUTCOME_STYLE = {
+  updated: { label: 'Synced', pill: 'border-emerald-200 bg-emerald-50 text-emerald-800' },
+  ignored_non_order: { label: 'Non-order', pill: 'border-stone-200 bg-stone-100 text-stone-700' },
+  duplicate: { label: 'Duplicate', pill: 'border-stone-200 bg-stone-100 text-stone-700' },
+  order_not_found: { label: 'Unmatched', pill: 'border-amber-200 bg-amber-50 text-amber-800' },
+  consignment_mismatch: { label: 'Mismatch', pill: 'border-red-200 bg-red-50 text-red-700' },
+  unauthorized: { label: 'Unauthorized', pill: 'border-red-200 bg-red-50 text-red-700' },
+  bad_request: { label: 'Bad request', pill: 'border-red-200 bg-red-50 text-red-700' },
+  lookup_error: { label: 'Lookup error', pill: 'border-red-200 bg-red-50 text-red-700' },
+  patch_error: { label: 'Save error', pill: 'border-red-200 bg-red-50 text-red-700' },
+  misconfigured: { label: 'Config error', pill: 'border-red-200 bg-red-50 text-red-700' },
+}
+
+const summarizeWebhookLog = (log = {}) => {
+  const payload = log.payload && typeof log.payload === 'object' ? log.payload : null
+  if (log.error) return log.error
+  if (payload?.tracking_message) return String(payload.tracking_message)
+  if (log.notificationType === 'pickup_request' && payload?.pickup_location) {
+    return `Pickup location: ${payload.pickup_location}`
+  }
+  if (payload?.status) return `Reported courier status: ${payload.status}`
+  if (log.outcome === 'ignored_non_order') return 'Account-level Steadfast event (acknowledged without changing orders).'
+  if (log.outcome === 'order_not_found') return 'No matching order was found in the website database.'
+  return ''
+}
 
 const LabelValue = ({ label, children, className = '' }) => children ? <div className={className}><p className="text-xs text-ink/55">{label}</p><div className="mt-0.5 break-words whitespace-pre-wrap text-sm font-medium">{children}</div></div> : null
 
@@ -42,12 +82,7 @@ function ExpandableText({ children, className = '' }) {
 }
 const EMPTY_PHOTO_FILES = []
 const safeFilenamePart = (value) => String(value || '').normalize('NFKC').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').trim().replace(/\s+/g, '-').slice(0, 60)
-const isSteadfastUrl = (value) => {
-  try {
-    const url = new URL(value)
-    return url.protocol === 'https:' && ['steadfast.com.bd', 'www.steadfast.com.bd'].includes(url.hostname)
-  } catch { return false }
-}
+const isSteadfastUrl = (value) => Boolean(safeSteadfastTrackingUrl(value))
 // Invoice look, PDF/JPG export and the "View invoice" preview modal are shared with the customer-facing pages
 // (src/shared/invoice) so admin and customer always see the same design.
 export function PhotoGallery({ photos }) {
@@ -131,8 +166,12 @@ function OrderItem({ item, index, image, onDownloadPhotos, zipLoading }) {
       : item.kind === 'addon' ? 'Add-on'
         : item.kind === 'frame' || /frame/i.test(itemName) ? 'Frame'
           : item.kind === 'polaroids' || /polaroid/i.test(itemName) ? 'Polaroids'
-            : item.kind === 'mini-magazine' || /mini.*magazine|magazine.*mini/i.test(itemName) ? 'Mini Magazine'
-              : item.kind || 'Product'
+            : item.id === 'photo-strip' || /photo\s*strip/i.test(itemName) ? 'Photo Strip'
+              : item.kind === 'mini-magazine' || /mini.*magazine|magazine.*mini/i.test(itemName) ? 'Mini Magazine'
+                : item.kind === 'gift-card' || /gift\s*card/i.test(itemName) ? 'Gift Card'
+                  : item.kind === 'wish-card' || /wish\s*card/i.test(itemName) ? 'Wish Card'
+                    : item.id === 'sticker' || /sticker/i.test(itemName) ? 'Sticker'
+                      : item.kind === 'product' || !item.kind ? 'Product' : item.kind
   const magazine = item.kind === 'magazine'
   return <article className="overflow-hidden rounded-xl border border-sand bg-[#fffefa]">
     <div className="flex items-center gap-3 p-4 sm:px-5">
@@ -245,7 +284,16 @@ export default function OrderDetailPage() {
   const navigate = useNavigate()
   const { state: locationState } = useLocation()
   // Return to the exact list (filters, page) the admin came from.
-  const listPath = typeof locationState?.from === 'string' && /^\/admin\/(orders|completed-orders|cancelled-orders)(\?|$)/.test(locationState.from) ? locationState.from : '/admin/orders'
+  const listPath = typeof locationState?.from === 'string' && /^\/admin\/(orders|dispatched-orders|completed-orders|cancelled-orders)(\?|$)/.test(locationState.from)
+    ? locationState.from
+    : '/admin/orders'
+  const backLabel = listPath.startsWith('/admin/dispatched-orders')
+    ? 'Dispatched orders'
+    : listPath.startsWith('/admin/completed-orders')
+      ? 'Completed orders'
+      : listPath.startsWith('/admin/cancelled-orders')
+        ? 'Cancelled orders'
+        : 'All orders'
   const orders = useAsync(ordersApi.list)
   const addons = useAsync(addonsApi.list)
   const magazines = useAsync(getMagazines)
@@ -255,12 +303,30 @@ export default function OrderDetailPage() {
   const [noteText, setNoteText] = useState('')
   const [editing, setEditing] = useState(false)
   const [editForm, setEditForm] = useState(null)
+  const [addingItem, setAddingItem] = useState(false)
+  const [editError, setEditError] = useState('')
   const [zipLoading, setZipLoading] = useState('')
   const [dispatchForm, setDispatchForm] = useState(null)
   const [dispatching, setDispatching] = useState(false)
+  const [refreshingStatus, setRefreshingStatus] = useState(false)
+  const [copiedTrackingCode, setCopiedTrackingCode] = useState(false)
+  const [webhookLogs, setWebhookLogs] = useState(null)
+  const [logScope, setLogScope] = useState('order')
+  const [logsLoading, setLogsLoading] = useState(false)
+  const [logsError, setLogsError] = useState('')
   const actionBusyRef = useRef(false)
+  useEffect(() => {
+    if (!notice.text || notice.type === 'error' || notice.type === 'warn') return undefined
+    const timer = window.setTimeout(() => setNotice({ type: '', text: '' }), 4000)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+  useEffect(() => {
+    if (!copiedTrackingCode) return undefined
+    const timer = window.setTimeout(() => setCopiedTrackingCode(false), 2000)
+    return () => window.clearTimeout(timer)
+  }, [copiedTrackingCode])
   const order = orders.data?.find((o) => o.id === id)
-  const back = <Link to={listPath} className="mb-5 inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline"><ArrowLeft size={16} /> All orders</Link>
+  const back = <Link to={listPath} className="mb-5 inline-flex items-center gap-1.5 text-sm font-medium text-brand hover:underline"><ArrowLeft size={16} /> {backLabel}</Link>
   if (orders.loading && !orders.data) return <p className="py-10 text-center text-ink/60">Loading…</p>
   if (orders.error || !order) return <div>{back}<div className="rounded-2xl border border-dashed border-sand bg-white py-16 text-center"><p className="font-semibold">{orders.error ? 'The order could not be loaded.' : 'Order not found.'}</p><p className="mt-1 text-sm text-ink/60">{orders.error ? 'Please refresh the page.' : 'It may have been deleted.'}</p></div></div>
 
@@ -287,7 +353,7 @@ export default function OrderDetailPage() {
         : status === 'Cancelled'
           ? '/admin/cancelled-orders?date=all'
           : status === 'Shipped'
-            ? '/admin/orders?status=dispatched&date=all'
+            ? '/admin/dispatched-orders?date=all'
             : '/admin/orders?date=all'
       navigate(destination)
       return true
@@ -304,12 +370,56 @@ export default function OrderDetailPage() {
     catch { setNotice({ type: 'error', text: 'The note could not be saved. Please try again.' }) }
     finally { actionBusyRef.current = false }
   }
+  const closeEditor = () => {
+    setEditing(false)
+    setAddingItem(false)
+    setEditError('')
+  }
+  const updateEditItem = (editKey, field, value) => {
+    setEditForm((curr) => curr && ({
+      ...curr,
+      editItems: curr.editItems.map((row) => row.editKey === editKey ? { ...row, [field]: value } : row),
+    }))
+  }
+  const removeEditItem = (editKey) => {
+    setEditForm((curr) => {
+      if (!curr || curr.editItems.length <= 1) return curr
+      return { ...curr, editItems: curr.editItems.filter((row) => row.editKey !== editKey) }
+    })
+  }
+  const appendEditItem = (newItem) => {
+    const editKey = `new-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    setEditForm((curr) => curr && ({
+      ...curr,
+      editItems: [
+        ...curr.editItems,
+        {
+          editKey,
+          item: newItem,
+          qty: String(Math.max(1, Number(newItem.qty) || 1)),
+          price: String(newItem.price ?? 0),
+          isNew: true,
+        },
+      ],
+    }))
+    setAddingItem(false)
+    setEditError('')
+  }
   const saveEdit = async (event) => {
     event.preventDefault()
-    if (actionBusyRef.current) return
+    if (actionBusyRef.current || !editForm) return
+    setEditError('')
+    if (!editForm.editItems?.length) {
+      setEditError('An order must have at least one item.')
+      return
+    }
     actionBusyRef.current = true
     try {
-      const items = allItems.map((item, index) => ({ ...item, price: Math.max(0, Number(editForm.itemPrices[index]) || 0) }))
+      const items = editForm.editItems.map((row) => ({
+        ...row.item,
+        qty: Math.max(1, Math.floor(Number(row.qty) || 1)),
+        price: Math.max(0, Number(row.price) || 0),
+      }))
       const totals = items.reduce((sum, item) => {
         const key = item.kind === 'magazine' ? 'magazineTotal' : item.kind === 'addon' ? 'addonTotal' : 'otherTotal'
         sum[key] += item.price * (Number(item.qty) || 0)
@@ -329,9 +439,11 @@ export default function OrderDetailPage() {
         .filter(Boolean).join(' · ') || order.delivery
       const trackingUrl = String(editForm.trackingUrl || '').trim()
       if (trackingUrl && !isSteadfastUrl(trackingUrl)) {
+        setEditError('Use the HTTPS tracking link from Steadfast.')
         setNotice({ type: 'error', text: 'Use the HTTPS tracking link from Steadfast.' })
         return
       }
+      const updatedOrderForPayment = { ...order, items }
       await ordersApi.save({
         ...order,
         trackingUrl,
@@ -352,12 +464,14 @@ export default function OrderDetailPage() {
         delivery,
         deliveryCharge,
         rushCharge,
-        ...syncOrderPaymentFields(order, total, advancePaid),
+        ...syncOrderPaymentFields(updatedOrderForPayment, total, advancePaid),
         total,
       })
-      await orders.reload(); setEditing(false); setNotice({ type: 'ok', text: 'Order details updated.' })
-    } catch { setNotice({ type: 'error', text: 'Order details could not be saved.' }) }
-    finally { actionBusyRef.current = false }
+      await orders.reload(); closeEditor(); setNotice({ type: 'ok', text: 'Order details updated.' })
+    } catch {
+      setEditError('Order details could not be saved. Please try again.')
+      setNotice({ type: 'error', text: 'Order details could not be saved.' })
+    } finally { actionBusyRef.current = false }
   }
   const openEditor = () => {
     const city = order.deliveryInfo?.city ?? ''
@@ -371,10 +485,18 @@ export default function OrderDetailPage() {
       locationLabel: order.deliveryInfo?.locationLabel ?? order.delivery?.split(' · ')[0] ?? '',
       deliveryDate: order.deliveryInfo?.date ?? '',
       trackingUrl: order.trackingUrl ?? '',
-      itemPrices: allItems.map((item) => String(item.price ?? 0)),
+      editItems: allItems.map((item, idx) => ({
+        editKey: `existing-${idx}-${item.id || 'item'}`,
+        item,
+        qty: String(Math.max(1, Number(item.qty) || 1)),
+        price: String(item.price ?? 0),
+        isNew: false,
+      })),
       deliveryCharge: String(order.deliveryCharge ?? 0), rushCharge: String(order.rushCharge ?? 0),
       advancePaid: String(order.advancePaid ?? 0),
     })
+    setAddingItem(false)
+    setEditError('')
     setEditing(true)
   }
   const openDispatch = () => {
@@ -399,12 +521,49 @@ export default function OrderDetailPage() {
       if (outcome.ok) {
         try { await orders.reload() } catch { /* the shipment is saved; a stale list is refreshed on the next load */ }
         setDispatchForm(null)
-        navigate('/admin/orders?status=dispatched&date=all')
+        const successText = `Parcel created at Steadfast! Tracking: ${outcome.fields.trackingNumber}${outcome.fields.consignmentId ? ` · Consignment #${outcome.fields.consignmentId}` : ''}.`
+        setNotice({ type: 'ok', text: successText })
       } else {
         setNotice({ type: outcome.stage === 'save' ? 'warn' : 'error', text: outcome.message })
         if (outcome.stage !== 'courier') setDispatchForm(null)
       }
     } finally { setDispatching(false) }
+  }
+  const handleRefreshCourierStatus = async () => {
+    if (refreshingStatus) return
+    setRefreshingStatus(true)
+    setNotice({ type: '', text: '' })
+    try {
+      const result = await refreshSteadfastStatus(order.id)
+      await orders.reload()
+      setNotice({
+        type: 'ok',
+        text: result.changed
+          ? `Courier status updated to ${result.courierStatusLabel || result.courierStatus}.`
+          : `Status checked — still ${result.courierStatusLabel || result.courierStatus}.`,
+      })
+    } catch (error) {
+      setNotice({
+        type: 'error',
+        text: error instanceof Error ? error.message : 'Could not refresh status from Steadfast.',
+      })
+    } finally {
+      setRefreshingStatus(false)
+    }
+  }
+  const handleLoadWebhookLogs = async (scope = logScope) => {
+    if (logsLoading) return
+    setLogScope(scope)
+    setLogsLoading(true)
+    setLogsError('')
+    try {
+      const logs = await fetchSteadfastWebhookLogs(scope === 'all' ? '' : order.id, 20)
+      setWebhookLogs(logs)
+    } catch (error) {
+      setLogsError(error instanceof Error ? error.message : 'Could not load webhook logs.')
+    } finally {
+      setLogsLoading(false)
+    }
   }
   const remove = async () => {
     if (!window.confirm(`Delete order ${order.id}? This cannot be undone.`)) return
@@ -431,6 +590,19 @@ export default function OrderDetailPage() {
     } finally { setZipLoading('') }
   }
   const subtotal = (Number(order.magazineTotal) || 0) + (Number(order.addonTotal) || 0) + (Number(order.otherTotal) || 0)
+  const liveEditTotals = editForm ? (() => {
+    const itemsSubtotal = (editForm.editItems ?? []).reduce(
+      (sum, row) => sum + Math.max(0, Number(row.price) || 0) * Math.max(1, Math.floor(Number(row.qty) || 1)),
+      0,
+    )
+    const deliveryCharge = Math.max(0, Number(editForm.deliveryCharge) || 0)
+    const rushCharge = Math.max(0, Number(editForm.rushCharge) || 0)
+    const total = itemsSubtotal + deliveryCharge + rushCharge
+    const advancePaid = Math.min(total, Math.max(0, Number(editForm.advancePaid) || 0))
+    const due = Math.max(0, total - advancePaid)
+    const diff = total - (Number(order.total) || 0)
+    return { itemsSubtotal, deliveryCharge, rushCharge, total, advancePaid, due, diff }
+  })() : null
   const copySummary = async () => {
     const ok = await copyText(summary)
     setNotice(ok ? { type: 'ok', text: 'Production summary copied.' } : { type: 'error', text: 'Could not copy the production summary.' })
@@ -481,20 +653,173 @@ export default function OrderDetailPage() {
           <div className="mt-3 text-right"><button type="button" disabled={!noteText.trim()} onClick={saveNote} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-45"><Send size={15} /> Save note</button></div>
         </Card>
 
+        {(hasShipment(order) || order.trackingHistory?.length > 0) && (
+          <Card
+            title="Tracking & webhook history"
+            aside={(
+              <button
+                type="button"
+                disabled={logsLoading}
+                onClick={() => handleLoadWebhookLogs(logScope)}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-sand bg-cream/60 px-3 text-xs font-semibold text-brand transition hover:border-brand/30 hover:bg-cream disabled:opacity-50"
+              >
+                <RefreshCw size={12} className={logsLoading ? 'animate-spin' : ''} />
+                {webhookLogs ? 'Refresh logs' : 'Webhook logs'}
+              </button>
+            )}
+          >
+            {Array.isArray(order.trackingHistory) && order.trackingHistory.length > 0 ? (
+              <ol className="relative space-y-3 pl-5 before:absolute before:bottom-3 before:left-[7px] before:top-3 before:w-px before:bg-sand">
+                {[...order.trackingHistory]
+                  .sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || '')))
+                  .map((entry, idx) => {
+                    const entryMeta = courierStatusMeta(entry.courierStatus)
+                    const sourceBadge = entry.source === 'Webhook'
+                      ? 'bg-sky-50 text-sky-800 border-sky-200'
+                      : entry.source === 'API'
+                        ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                        : 'bg-cream text-ink/75 border-sand'
+                    const dotColor = entry.source === 'Webhook'
+                      ? 'bg-sky-500 ring-sky-100'
+                      : entry.source === 'API'
+                        ? 'bg-indigo-500 ring-indigo-100'
+                        : 'bg-brand ring-brand/15'
+                    return (
+                      <li key={`${entry.timestamp || 'none'}-${entry.source}-${idx}`} className="relative">
+                        <span aria-hidden="true" className={`absolute -left-5 top-3.5 size-3.5 rounded-full border-2 border-white ring-2 ${dotColor}`} />
+                        <div className="rounded-xl border border-sand/80 bg-[#FFFEFB] px-3.5 py-2.5 text-xs shadow-[0_1px_2px_rgba(42,26,28,0.03)]">
+                          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${sourceBadge}`}>{entry.source || 'Admin'}</span>
+                              {entryMeta && <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${entryMeta.pill}`}>{entryMeta.label}</span>}
+                              {entry.status && <span className="font-semibold text-ink">{entry.status}</span>}
+                            </div>
+                            {entry.timestamp && (
+                              <span className="inline-flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-ink/55">
+                                <Clock3 size={11} aria-hidden="true" />
+                                {when(entry.timestamp)}
+                              </span>
+                            )}
+                          </div>
+                          {entry.description && <p className="mt-1.5 break-words leading-relaxed text-ink/75">{entry.description}</p>}
+                        </div>
+                      </li>
+                    )
+                  })}
+              </ol>
+            ) : (
+              <div className="rounded-xl border border-dashed border-sand bg-cream/40 px-4 py-5 text-center text-xs text-ink/60">
+                No tracking or webhook updates recorded yet. Real-time updates from Steadfast will appear here automatically.
+              </div>
+            )}
+
+            {logsError && <p role="alert" className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{logsError}</p>}
+
+            {Array.isArray(webhookLogs) && (
+              <div className="mt-5 border-t border-dashed border-sand pt-4">
+                <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-[.08em] text-ink/60">
+                    Steadfast webhook logs ({webhookLogs.length})
+                  </h3>
+                  <div className="inline-flex w-full rounded-xl border border-sand bg-cream p-0.5 text-xs font-medium sm:w-auto">
+                    <button
+                      type="button"
+                      disabled={logsLoading}
+                      onClick={() => handleLoadWebhookLogs('order')}
+                      className={`min-h-8 flex-1 rounded-lg px-3 py-1 transition sm:flex-none ${logScope === 'order' ? 'bg-white font-semibold text-brand shadow-xs' : 'text-ink/65 hover:text-ink'}`}
+                    >
+                      This order
+                    </button>
+                    <button
+                      type="button"
+                      disabled={logsLoading}
+                      onClick={() => handleLoadWebhookLogs('all')}
+                      className={`min-h-8 flex-1 rounded-lg px-3 py-1 transition sm:flex-none ${logScope === 'all' ? 'bg-white font-semibold text-brand shadow-xs' : 'text-ink/65 hover:text-ink'}`}
+                    >
+                      All recent
+                    </button>
+                  </div>
+                </div>
+                {webhookLogs.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-sand bg-cream/40 px-3.5 py-4 text-xs leading-relaxed text-ink/60">
+                    {logScope === 'all'
+                      ? 'No webhook requests have reached the Worker yet. Check Steadfast → Webhook → Delivery health.'
+                      : 'No matched webhook logs for this order yet. Switch to "All recent" to inspect recent Steadfast events.'}
+                  </p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {webhookLogs.map((log) => {
+                      const outcomeMeta = WEBHOOK_OUTCOME_STYLE[log.outcome] || { label: log.outcome || 'Logged', pill: 'border-sand bg-white text-ink/75' }
+                      const eventLabel = WEBHOOK_EVENT_LABEL[log.notificationType] || log.notificationType || 'Webhook event'
+                      const summaryText = summarizeWebhookLog(log)
+                      return (
+                        <li key={log.key} className="min-w-0 rounded-xl border border-sand/90 bg-gradient-to-b from-white to-cream/40 p-3 text-xs">
+                          <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
+                            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                              <span className="font-semibold text-ink">{eventLabel}</span>
+                              <span className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${outcomeMeta.pill}`}>{outcomeMeta.label}</span>
+                              {(log.orderId || log.invoice) && (
+                                <span className="rounded-full border border-sand bg-white px-2 py-0.5 font-mono text-[10px] text-ink/70">
+                                  #{log.orderId || log.invoice}
+                                </span>
+                              )}
+                            </div>
+                            {log.loggedAt && (
+                              <span className="shrink-0 text-[11px] tabular-nums text-ink/55">{when(log.loggedAt)}</span>
+                            )}
+                          </div>
+                          {summaryText && (
+                            <p className={`mt-1.5 break-words leading-relaxed ${log.error ? 'font-medium text-red-700' : 'text-ink/75'}`}>
+                              {summaryText}
+                            </p>
+                          )}
+                          {(log.userAgent || log.hasSignatureHeader !== undefined || log.hasAuthHeader !== undefined) && (
+                            <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] text-ink/60">
+                              {log.hasSignatureHeader !== undefined && (
+                                <span className="rounded-md border border-sand bg-white px-2 py-0.5">X-Signature: {log.hasSignatureHeader ? 'present' : 'missing'}</span>
+                              )}
+                              {log.hasAuthHeader !== undefined && (
+                                <span className="rounded-md border border-sand bg-white px-2 py-0.5">Auth: {log.hasAuthHeader ? 'present' : 'missing'}</span>
+                              )}
+                              {log.userAgent && (
+                                <span className="max-w-full truncate rounded-md border border-sand bg-white px-2 py-0.5">{log.userAgent}</span>
+                              )}
+                            </div>
+                          )}
+                          {log.payload && (
+                            <details className="group mt-2.5">
+                              <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[11px] font-semibold text-brand hover:underline">
+                                <ChevronDown size={13} className="transition-transform group-open:rotate-180" />
+                                View raw JSON
+                              </summary>
+                              <pre className="mt-2 max-h-44 max-w-full overflow-x-auto overflow-y-auto rounded-lg border border-sand bg-[#2A1A1C] p-2.5 font-mono text-[11px] leading-relaxed text-[#FDFCF9]">
+                                {JSON.stringify(log.payload, null, 2)}
+                              </pre>
+                            </details>
+                          )}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </Card>
+        )}
+
       </div>
 
       <aside className="order-first space-y-5 xl:sticky xl:top-5 xl:order-last">
         <Card title="Order actions">
           <div className="flex flex-col gap-2.5">
             {['New', 'Confirmed'].includes(order.status) && <button type="button" onClick={() => changeStatus('In production')} className="min-h-11 rounded-xl border border-[#D9C79A] bg-[#F7F0DC] px-4 text-sm font-semibold text-[#6B531A] hover:bg-[#F1E8CE]">Start preparing</button>}
-            <button type="button" disabled={!['New', 'Confirmed', 'In production'].includes(order.status) || !!order.trackingNumber} onClick={openDispatch} className="min-h-11 rounded-xl border border-brand bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45">Dispatch order</button>
+            <button type="button" disabled={!['New', 'Confirmed', 'In production'].includes(order.status) || hasShipment(order)} onClick={openDispatch} className="min-h-11 rounded-xl border border-brand bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45">{hasShipment(order) ? 'Already dispatched' : 'Dispatch order'}</button>
             <div className="grid grid-cols-2 gap-2.5">
               <button type="button" onClick={openEditor} className="min-h-11 rounded-xl border border-sand bg-white px-4 text-sm font-medium hover:bg-cream"><Pencil size={14} className="mr-1.5 inline" />Edit</button>
               <button type="button" disabled={['Delivered', 'Cancelled'].includes(order.status)} onClick={() => changeStatus('Delivered')} className="min-h-11 rounded-xl border border-sand bg-white px-4 text-sm font-medium hover:bg-cream disabled:cursor-not-allowed disabled:opacity-45">Complete</button>
             </div>
             <button type="button" disabled={['Delivered', 'Cancelled'].includes(order.status)} onClick={() => { if (window.confirm(`Cancel order ${order.id}?`)) changeStatus('Cancelled') }} className="min-h-11 rounded-xl border border-red-200 bg-red-50 px-4 text-sm font-medium text-red-700 hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-45">Cancel order</button>
           </div>
-          {notice.text && <p role={notice.type === 'error' ? 'alert' : 'status'} className={`mt-3 flex items-center gap-1.5 text-sm ${notice.type === 'error' ? 'text-red-600' : notice.type === 'warn' ? 'text-amber-700' : 'text-green-700'}`}>{notice.type === 'ok' && <Check size={15} />}{notice.text}</p>}
           <button type="button" onClick={remove} className="mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 text-sm font-semibold text-red-700 hover:bg-red-100"><Trash2 size={16} /> Delete order</button>
         </Card>
 
@@ -506,7 +831,117 @@ export default function OrderDetailPage() {
             <LabelValue label="Delivery date">{order.deliveryInfo?.date ? <span className="inline-flex items-center gap-1.5"><Package size={15} />{(order.delivery || '').split(' · ').slice(1).join(' · ') || order.deliveryInfo.date}</span> : order.delivery}</LabelValue>
             {order.deliveryInfo?.locationLabel && <LabelValue label="Delivery area"><span className="inline-flex items-center gap-1.5"><MapPin size={15} />{order.deliveryInfo.locationLabel}{cityText(order) ? ` · ${cityText(order)}` : ''}</span></LabelValue>}
             {order.deliveryInfo?.date && <div className={`rounded-xl border px-3 py-2 text-sm font-semibold ${LEVEL_STYLE[urgency.level].pill}`}>{urgency.level === 'none' ? 'No longer open' : `${LEVEL_STYLE[urgency.level].title}: ${urgency.label}`}</div>}
-            {order.trackingNumber && <div className="rounded-xl border border-sand bg-cream p-3"><p className="text-xs text-ink/55">{order.courierName || 'Courier'} tracking code</p><p className="mt-1 font-mono text-sm font-semibold">{order.trackingNumber}</p><a href={isSteadfastUrl(order.trackingUrl) ? order.trackingUrl : 'https://steadfast.com.bd/tracking'} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">{order.trackingUrl ? 'Open tracking link' : 'Open Steadfast tracking page'} <ExternalLink size={13} /></a>{!order.trackingUrl && <p className="mt-1 text-xs text-ink/55">Add the tracking link from the Steadfast SMS in Edit order details for direct tracking.</p>}{order.consignmentId && <p className="mt-1 text-xs text-ink/55">Consignment ID: {order.consignmentId}</p>}</div>}
+            {hasShipment(order) && (() => {
+              const trackingCode = String(order.trackingNumber || order.tracking_code || order.steadfastTrackingCode || '').trim()
+              const consignmentId = String(order.consignmentId || order.consignment_id || '').trim()
+              const directUrl = safeSteadfastTrackingUrl(order.trackingUrl || order.tracking_link || order.steadfastConsignment?.tracking_link || order.steadfastConsignment?.tracking_url)
+              const cMeta = courierStatusMeta(order.courierStatus || order.steadfastConsignment?.status)
+              const isLiveTransit = ['in_review', 'pending', 'hold'].includes(cMeta?.key)
+              const lastSync = order.courierStatusUpdatedAt || order.lastTrackingSyncAt || ''
+              return (
+                <div className="space-y-3 rounded-2xl border border-sand bg-gradient-to-b from-[#FDFCF9] to-[#FAF4EE] p-3.5 shadow-[0_2px_10px_rgba(81,46,48,0.05)] sm:p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand">
+                        <Truck size={15} />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold tracking-[.04em] text-ink">{order.courierName || 'Steadfast Courier'}</p>
+                        <p className="text-[11px] text-ink/55">Webhook live tracking</p>
+                      </div>
+                    </div>
+                    {cMeta && (
+                      <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${cMeta.pill}`}>
+                        <span className={`size-1.5 rounded-full ${cMeta.dot} ${isLiveTransit ? 'animate-pulse' : ''}`} />
+                        {cMeta.label}
+                      </span>
+                    )}
+                  </div>
+
+                  <dl className="grid gap-2 text-xs">
+                    {trackingCode && (
+                      <div className="flex items-center justify-between gap-2 rounded-xl border border-sand/80 bg-white px-3 py-2.5 shadow-[0_1px_2px_rgba(42,26,28,0.03)]">
+                        <div className="min-w-0">
+                          <dt className="text-[10px] font-semibold uppercase tracking-[.08em] text-ink/50">Tracking code</dt>
+                          <dd className="mt-0.5 break-all font-mono text-[13px] font-semibold text-ink">{trackingCode}</dd>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Copy tracking code"
+                          onClick={async () => {
+                            const ok = await copyText(trackingCode)
+                            if (ok) setCopiedTrackingCode(true)
+                            setNotice(ok ? { type: 'ok', text: 'Tracking code copied.' } : { type: 'error', text: 'Could not copy tracking code.' })
+                          }}
+                          className={`grid size-9 shrink-0 place-items-center rounded-xl border transition ${
+                            copiedTrackingCode
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-sand bg-cream text-brand hover:bg-sand/60'
+                          }`}
+                        >
+                          {copiedTrackingCode ? <Check size={14} /> : <Copy size={14} />}
+                        </button>
+                      </div>
+                    )}
+                    <div className="grid grid-cols-1 gap-2 min-[340px]:grid-cols-2">
+                      <div className="rounded-xl border border-sand/80 bg-white px-3 py-2">
+                        <dt className="text-[10px] font-semibold uppercase tracking-[.08em] text-ink/50">Consignment ID</dt>
+                        <dd className="mt-0.5 break-all font-mono text-xs font-semibold text-ink">{consignmentId || '—'}</dd>
+                      </div>
+                      <div className="rounded-xl border border-sand/80 bg-white px-3 py-2">
+                        <dt className="text-[10px] font-semibold uppercase tracking-[.08em] text-ink/50">Invoice</dt>
+                        <dd className="mt-0.5 break-all font-mono text-xs font-semibold text-ink">{order.courierInvoice || order.id}</dd>
+                      </div>
+                    </div>
+                    {(order.dispatchDate || lastSync) && (
+                      <div className="space-y-1 rounded-xl border border-sand/70 bg-white/75 px-3 py-2 text-[11px]">
+                        {order.dispatchDate && (
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-ink/65">
+                            <span>Dispatched</span>
+                            <span className="font-medium tabular-nums text-ink">{when(order.dispatchDate)}</span>
+                          </div>
+                        )}
+                        {lastSync && (
+                          <div className="flex flex-wrap items-center justify-between gap-1 text-ink/65">
+                            <span>Last updated</span>
+                            <span className="font-medium tabular-nums text-ink">{when(lastSync)}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </dl>
+
+                  {order.courierMessage && (
+                    <p className="rounded-xl border border-sand border-l-2 border-l-brand bg-white px-3 py-2 text-xs leading-relaxed text-ink/80">
+                      {order.courierMessage}
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-2 min-[340px]:grid-cols-2">
+                    <button
+                      type="button"
+                      disabled={refreshingStatus}
+                      onClick={handleRefreshCourierStatus}
+                      className="inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-brand/25 bg-white px-3 text-xs font-semibold text-brand transition hover:bg-brand hover:text-white disabled:opacity-50"
+                    >
+                      <RefreshCw size={13} className={refreshingStatus ? 'animate-spin' : ''} />
+                      {refreshingStatus ? 'Checking…' : 'Refresh status'}
+                    </button>
+                    <a
+                      href={directUrl || 'https://steadfast.com.bd/tracking'}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex min-h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-brand px-3 text-xs font-semibold text-white transition hover:opacity-90"
+                    >
+                      Steadfast <ExternalLink size={12} />
+                    </a>
+                  </div>
+                  <Link to="/admin/dispatched-orders" className="block pt-0.5 text-center text-[11px] font-semibold text-brand hover:underline">
+                    View all dispatched orders →
+                  </Link>
+                </div>
+              )
+            })()}
           </div>
         </Card>
 
@@ -536,8 +971,14 @@ export default function OrderDetailPage() {
         </Card>
       </aside>
     </div>
-    {editing && editForm && <div role="dialog" aria-modal="true" aria-labelledby="edit-order-title" className="fixed inset-0 z-[80] grid place-items-center bg-black/50 p-4"><form onSubmit={saveEdit} className="max-h-[90dvh] w-full max-w-2xl space-y-5 overflow-y-auto overscroll-contain rounded-2xl border border-sand bg-[#fdfcf9] p-5 shadow-xl sm:p-6">
-      <div className="sticky top-0 flex items-center justify-between bg-[#fdfcf9] pb-2"><h2 id="edit-order-title" className="font-serif text-2xl">Edit order details</h2><button type="button" onClick={() => setEditing(false)} className="rounded-lg px-3 py-1 text-sm hover:bg-cream">Close</button></div>
+    {editing && editForm && liveEditTotals && <div role="dialog" aria-modal="true" aria-labelledby="edit-order-title" className="fixed inset-0 z-[80] grid place-items-center bg-black/50 p-3 sm:p-4"><form onSubmit={saveEdit} className="max-h-[90dvh] w-full max-w-2xl space-y-5 overflow-y-auto overscroll-contain rounded-2xl border border-sand bg-[#fdfcf9] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:p-6">
+      <div className="sticky top-0 z-10 -mx-5 -mt-5 flex items-center justify-between border-b border-sand/70 bg-[#fdfcf9] px-5 py-3.5 sm:-mx-6 sm:-mt-6 sm:px-6">
+        <div>
+          <h2 id="edit-order-title" className="font-serif text-2xl">Edit order details</h2>
+          <p className="text-xs text-ink/55">Order {order.id}</p>
+        </div>
+        <button type="button" onClick={closeEditor} className="rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-cream">Close</button>
+      </div>
       <fieldset className="grid gap-3 sm:grid-cols-2"><legend className="mb-2 text-xs font-semibold uppercase tracking-widest text-ink/60">Customer</legend>
         {[['name','Customer name','text'],['phone','WhatsApp number','tel'],['instagram','Instagram','text'],['email','Email','email'],['recipient','Delivery recipient','text'],['deliveryPhone','Delivery phone number','tel'],['address','Delivery address','text'],['city','City / district','text']].map(([key,label,type]) => <label key={key} className="block text-xs text-ink/60">{label}<input type={type} className={`${inputClass} mt-1`} value={editForm[key]} onChange={(e) => setEditForm({ ...editForm, [key]: e.target.value })} /></label>)}
         <label className="block text-xs text-ink/60 sm:col-span-2">Customer note<textarea rows={3} className={`${inputClass} mt-1`} value={editForm.note} onChange={(e) => setEditForm({ ...editForm, note: e.target.value })} /></label>
@@ -547,12 +988,126 @@ export default function OrderDetailPage() {
         <label className="block text-xs text-ink/60">Delivery date<input type="date" className={`${inputClass} mt-1 block min-h-[44px] min-w-0 appearance-none`} value={editForm.deliveryDate} onChange={(e) => setEditForm({ ...editForm, deliveryDate: e.target.value })} /></label>
         <label className="block text-xs text-ink/60 sm:col-span-2">Steadfast tracking link<input type="url" placeholder="Paste the tracking link from Steadfast SMS" className={`${inputClass} mt-1`} value={editForm.trackingUrl} onChange={(e) => setEditForm({ ...editForm, trackingUrl: e.target.value })} /><span className="mt-1 block text-[11px] text-ink/50">Customers can open this link directly from My Orders.</span></label>
       </fieldset>
-      <fieldset className="space-y-3"><legend className="mb-2 text-xs font-semibold uppercase tracking-widest text-ink/60">Prices (৳)</legend>
-        {allItems.map((item, index) => <label key={`${item.id}-${index}`} className="grid grid-cols-[minmax(0,1fr)_120px] items-center gap-3 text-sm"><span className="min-w-0 truncate">{item.name} <span className="text-xs text-ink/55">× {item.qty}</span></span><input aria-label={`${item.name} unit price`} type="number" min="0" step="1" className={inputClass} value={editForm.itemPrices[index]} onChange={(e) => setEditForm({ ...editForm, itemPrices: editForm.itemPrices.map((price, i) => i === index ? e.target.value : price) })} /></label>)}
-        <div className="grid gap-3 sm:grid-cols-2"><label className="block text-xs text-ink/60">Delivery charge<input type="number" min="0" step="1" className={`${inputClass} mt-1`} value={editForm.deliveryCharge} onChange={(e) => setEditForm({ ...editForm, deliveryCharge: e.target.value })} /></label><label className="block text-xs text-ink/60">Rush delivery charge<input type="number" min="0" step="1" className={`${inputClass} mt-1`} value={editForm.rushCharge} onChange={(e) => setEditForm({ ...editForm, rushCharge: e.target.value })} /></label></div>
-        <label className="block text-xs text-ink/60">Advance paid (৳)<input type="number" min="0" max={(allItems.reduce((sum, item, index) => sum + Math.max(0, Number(editForm.itemPrices[index]) || 0) * (Number(item.qty) || 0), 0) + Math.max(0, Number(editForm.deliveryCharge) || 0) + Math.max(0, Number(editForm.rushCharge) || 0)) || undefined} step="1" className={`${inputClass} mt-1`} value={editForm.advancePaid} onChange={(e) => setEditForm({ ...editForm, advancePaid: e.target.value })} /><span className="mt-1 block text-[11px] text-ink/50">This amount will be deducted from the cash on delivery amount.</span></label>
+      <fieldset className="space-y-3">
+        <legend className="sr-only">Items and Prices</legend>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-widest text-ink/60">Items &amp; Prices (৳)</span>
+          {!addingItem && (
+            <button
+              type="button"
+              onClick={() => setAddingItem(true)}
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-brand/25 bg-brand/10 px-3 text-xs font-semibold text-brand transition hover:bg-brand/15"
+            >
+              <Plus size={14} /> Add product
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-2.5">
+          {editForm.editItems.map((row) => {
+            const rowQty = Math.max(1, Math.floor(Number(row.qty) || 1))
+            const rowPrice = Math.max(0, Number(row.price) || 0)
+            const canRemove = editForm.editItems.length > 1
+            return (
+              <div key={row.editKey} className={`rounded-xl border p-3 ${row.isNew ? 'border-emerald-200 bg-emerald-50/40' : 'border-sand bg-white'}`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate text-sm font-semibold text-ink">{row.item.name}</span>
+                      {row.isNew && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">Added</span>}
+                    </div>
+                    {row.item.optionLabel && <p className="mt-0.5 break-words text-xs text-ink/55">{row.item.optionLabel}</p>}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-sm font-semibold tabular-nums text-ink">{formatPrice(rowQty * rowPrice)}</span>
+                    <button
+                      type="button"
+                      disabled={!canRemove}
+                      title={canRemove ? `Remove ${row.item.name}` : 'An order must keep at least one item'}
+                      aria-label={`Remove ${row.item.name}`}
+                      onClick={() => removeEditItem(row.editKey)}
+                      className="grid size-8 place-items-center rounded-lg border border-sand bg-white text-ink/60 transition hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </div>
+                <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:max-w-xs">
+                  <label className="block text-[11px] font-medium text-ink/60">
+                    Quantity
+                    <input
+                      aria-label={`${row.item.name} quantity`}
+                      type="number"
+                      min="1"
+                      step="1"
+                      className={`${inputClass} mt-1`}
+                      value={row.qty}
+                      onChange={(e) => updateEditItem(row.editKey, 'qty', e.target.value)}
+                    />
+                  </label>
+                  <label className="block text-[11px] font-medium text-ink/60">
+                    Unit price (৳)
+                    <input
+                      aria-label={`${row.item.name} unit price`}
+                      type="number"
+                      min="0"
+                      step="1"
+                      className={`${inputClass} mt-1`}
+                      value={row.price}
+                      onChange={(e) => updateEditItem(row.editKey, 'price', e.target.value)}
+                    />
+                  </label>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+
+        {addingItem && <OrderItemAddPanel onAdd={appendEditItem} onCancel={() => setAddingItem(false)} />}
+
+        <div className="grid gap-3 pt-1 sm:grid-cols-2">
+          <label className="block text-xs text-ink/60">Delivery charge<input type="number" min="0" step="1" className={`${inputClass} mt-1`} value={editForm.deliveryCharge} onChange={(e) => setEditForm({ ...editForm, deliveryCharge: e.target.value })} /></label>
+          <label className="block text-xs text-ink/60">Rush delivery charge<input type="number" min="0" step="1" className={`${inputClass} mt-1`} value={editForm.rushCharge} onChange={(e) => setEditForm({ ...editForm, rushCharge: e.target.value })} /></label>
+        </div>
+        <label className="block text-xs text-ink/60">
+          Advance paid (৳)
+          <input type="number" min="0" max={liveEditTotals.total || undefined} step="1" className={`${inputClass} mt-1`} value={editForm.advancePaid} onChange={(e) => setEditForm({ ...editForm, advancePaid: e.target.value })} />
+          <span className="mt-1 block text-[11px] text-ink/50">This amount will be deducted from the cash on delivery amount.</span>
+        </label>
+
+        <div className="rounded-xl border border-sand bg-cream/70 p-3.5 text-xs">
+          <div className="flex justify-between gap-3 py-1 text-ink/70">
+            <span>Items subtotal ({editForm.editItems.length} {editForm.editItems.length === 1 ? 'item' : 'items'})</span>
+            <span className="font-medium tabular-nums text-ink">{formatPrice(liveEditTotals.itemsSubtotal)}</span>
+          </div>
+          <div className="flex justify-between gap-3 py-1 text-ink/70">
+            <span>Delivery + Rush</span>
+            <span className="font-medium tabular-nums text-ink">{formatPrice(liveEditTotals.deliveryCharge + liveEditTotals.rushCharge)}</span>
+          </div>
+          <div className="mt-1 flex items-center justify-between gap-3 border-t border-dashed border-sand pt-2 text-sm font-semibold text-ink">
+            <span className="flex flex-wrap items-center gap-1.5">
+              New order total
+              {liveEditTotals.diff !== 0 && (
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${liveEditTotals.diff > 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                  {liveEditTotals.diff > 0 ? `+${formatPrice(liveEditTotals.diff)}` : `-${formatPrice(Math.abs(liveEditTotals.diff))}`}
+                </span>
+              )}
+            </span>
+            <span className="tabular-nums">{formatPrice(liveEditTotals.total)}</span>
+          </div>
+          <div className="mt-1 flex justify-between gap-3 py-0.5 text-ink/70">
+            <span>Advance paid</span>
+            <span className="font-medium tabular-nums text-emerald-700">{formatPrice(liveEditTotals.advancePaid)}</span>
+          </div>
+          <div className="flex justify-between gap-3 py-0.5 font-semibold text-ink">
+            <span>Due on delivery</span>
+            <span className="tabular-nums">{formatPrice(liveEditTotals.due)}</span>
+          </div>
+        </div>
       </fieldset>
-      <div className="flex justify-end gap-2 border-t border-sand pt-4"><button type="button" onClick={() => setEditing(false)} className="min-h-11 rounded-xl border border-sand px-4 text-sm">Cancel</button><button type="submit" className="min-h-11 rounded-xl bg-brand px-4 text-sm font-semibold text-white">Save changes</button></div>
+      {addingItem && <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">You have an open product draft above — click <strong>Add to order</strong> to include it before saving.</p>}
+      {editError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{editError}</p>}
+      <div className="flex justify-end gap-2 border-t border-sand pt-4"><button type="button" onClick={closeEditor} className="min-h-11 rounded-xl border border-sand px-4 text-sm">Cancel</button><button type="submit" className="min-h-11 rounded-xl bg-brand px-4 text-sm font-semibold text-white">Save changes</button></div>
     </form></div>}
     {dispatchForm && <div role="dialog" aria-modal="true" aria-labelledby="steadfast-title" className="fixed inset-0 z-[80] grid place-items-center bg-black/50 p-4"><form onSubmit={submitDispatch} className="max-h-[90dvh] w-full max-w-xl space-y-4 overflow-y-auto overscroll-contain rounded-2xl border border-sand bg-[#fdfcf9] p-5 shadow-xl sm:p-6">
       <div className="flex items-center justify-between"><div><h2 id="steadfast-title" className="font-serif text-2xl">Steadfast dispatch</h2><p className="text-xs text-ink/55">Order {order.id} · Review courier details</p></div><button type="button" disabled={dispatching} onClick={() => setDispatchForm(null)} className="rounded-lg px-3 py-1 text-sm hover:bg-cream">Close</button></div>
@@ -566,5 +1121,31 @@ export default function OrderDetailPage() {
       <p className="rounded-xl bg-cream p-3 text-xs leading-relaxed text-ink/60">This will create a real Steadfast consignment and mark the order as Shipped after the courier confirms it.</p>
       <div className="flex justify-end gap-2 border-t border-sand pt-4"><button type="button" disabled={dispatching} onClick={() => setDispatchForm(null)} className="min-h-11 rounded-xl border border-sand px-4 text-sm">Cancel</button><button type="submit" disabled={dispatching} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white disabled:opacity-50">{dispatching ? 'Dispatching…' : 'Confirm & dispatch'}</button></div>
     </form></div>}
+    {notice.text && (
+      <div
+        key={`${notice.type}-${notice.text}`}
+        role={notice.type === 'error' ? 'alert' : 'status'}
+        className={`animate-snackbar-in fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 z-[90] flex max-w-[min(24rem,calc(100vw-2rem))] items-center gap-2.5 rounded-xl px-4 py-3 text-xs font-medium shadow-[0_12px_32px_rgba(0,0,0,0.22)] ${
+          notice.type === 'error'
+            ? 'bg-[#8F3A31] text-white'
+            : notice.type === 'warn'
+              ? 'bg-[#7A4E0B] text-white'
+              : 'bg-[#2A2824] text-[#FDFCF9]'
+        }`}
+      >
+        {notice.type === 'error' || notice.type === 'warn'
+          ? <ShieldAlert size={15} className={`shrink-0 ${notice.type === 'warn' ? 'text-amber-200' : 'text-red-200'}`} />
+          : <Check size={15} className="shrink-0 text-emerald-400" />}
+        <span className="min-w-0 flex-1 leading-snug">{notice.text}</span>
+        <button
+          type="button"
+          aria-label="Dismiss snackbar"
+          onClick={() => setNotice({ type: '', text: '' })}
+          className="grid size-6 shrink-0 place-items-center rounded-md text-white/70 transition hover:bg-white/10 hover:text-white"
+        >
+          <X size={14} />
+        </button>
+      </div>
+    )}
   </div>
 }

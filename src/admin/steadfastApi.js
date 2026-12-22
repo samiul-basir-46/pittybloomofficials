@@ -42,6 +42,33 @@ export async function checkSteadfastFraud(phone, { signal } = {}) {
   return result
 }
 
+export async function refreshSteadfastStatus(orderId) {
+  if (!MEDIA_API) throw new Error('Courier API is not configured. Set VITE_MEDIA_API_URL and try again.')
+  const clean = String(orderId || '').trim().replace(/^#+/, '')
+  if (!clean) throw new Error('Order ID is required to refresh courier status.')
+  const response = await fetch(`${MEDIA_API}/steadfast/status/${encodeURIComponent(clean)}`, {
+    method: 'GET',
+    headers: await adminHeaders(),
+  })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.error || 'Could not refresh tracking status from Steadfast.')
+  return result
+}
+
+export async function fetchSteadfastWebhookLogs(orderId, limit = 20) {
+  if (!MEDIA_API) throw new Error('Courier API is not configured. Set VITE_MEDIA_API_URL and try again.')
+  const params = new URLSearchParams()
+  if (orderId) params.set('orderId', String(orderId).trim().replace(/^#+/, ''))
+  params.set('limit', String(limit))
+  const response = await fetch(`${MEDIA_API}/steadfast/webhook-logs?${params.toString()}`, {
+    method: 'GET',
+    headers: await adminHeaders(),
+  })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.error || 'Could not load webhook logs.')
+  return Array.isArray(result.logs) ? result.logs : []
+}
+
 const toInt = (value) => {
   const number = Number(value)
   return Number.isFinite(number) && number >= 0 ? Math.round(number) : null

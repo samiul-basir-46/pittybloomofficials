@@ -1,6 +1,13 @@
 const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'
 import { handleGuestMedia, handleGuestOrder } from './guestOrders.js'
 import { handleAdvancePaymentSubmit } from './advancePayments.js'
+import {
+  handleSteadfastDispatch,
+  handleSteadfastFraudCheck,
+  handleSteadfastStatusRefresh,
+  handleSteadfastWebhook,
+  handleSteadfastWebhookLogs,
+} from './steadfast.js'
 let cachedJwks = null
 let cachedJwksAt = 0
 
@@ -97,7 +104,7 @@ async function hasAdminRole(request, env, claims) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url)
     let cors = corsHeaders(request, env)
     // Uploaded catalog images, product-card images and book previews are public. Anyone may view them from
@@ -108,6 +115,7 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
     if (url.pathname === '/guest-orders' && request.method === 'POST') return handleGuestOrder(request, env, cors)
     if (url.pathname === '/advance-payments' && request.method === 'POST') return handleAdvancePaymentSubmit(request, env, cors)
+    if (url.pathname === '/steadfast/webhook' && request.method === 'POST') return handleSteadfastWebhook(request, env, ctx, cors)
     const manualCardImage = url.pathname.match(/^\/manual-order-cards\/(polaroids|frames|miniMagazines|magazines|songBooks)$/)
     if (manualCardImage && request.method === 'GET') {
       const object = await env.MEDIA_BUCKET.get(`manual-order-cards/${manualCardImage[1]}`)
@@ -196,108 +204,29 @@ export default {
 
     const claims = await verifyFirebaseToken(request, env).catch(() => null)
     const isBookManagementRoute = url.pathname === '/books' || url.pathname.startsWith('/books/')
-    const authlessAdminRoute = url.pathname === '/steadfast/dispatch'
-      || url.pathname === '/media'
+    const authlessAdminRoute = url.pathname === '/media'
     if (!claims && !authlessAdminRoute) return json({ error: 'A valid Firebase sign-in is required.' }, 401, cors)
     if (isBookManagementRoute && !await hasAdminRole(request, env, claims)) return json({ error: 'Admin access is required to manage book previews.' }, 403, cors)
 
     if (request.method === 'GET' && /^\/steadfast\/fraud-check\/[0-9+\-\s]{10,20}$/.test(url.pathname)) {
       if (!await hasAdminRole(request, env, claims)) return json({ error: 'Admin access is required to run fraud checks.' }, 403, cors)
-      if (!env.STEADFAST_API_KEY || !env.STEADFAST_SECRET_KEY) {
-        return json({ error: 'Steadfast API credentials are not configured on the media Worker.' }, 503, cors)
-      }
-      const rawPhone = decodeURIComponent(url.pathname.slice('/steadfast/fraud-check/'.length)).replace(/[^\d]/g, '')
-      const phone = rawPhone.startsWith('8801') && rawPhone.length === 13 ? `0${rawPhone.slice(3)}` : rawPhone
-      if (!/^01[3-9]\d{8}$/.test(phone)) {
-        return json({ error: 'Enter a valid 11-digit Bangladesh mobile number (01XXXXXXXXX).' }, 400, cors)
-      }
-      let courierResponse
-      try {
-        courierResponse = await fetch(`https://portal.packzy.com/api/v1/fraud_check/score/${phone}`, {
-          method: 'GET',
-          headers: {
-            'Content-Type': 'application/json',
-            'api-key': env.STEADFAST_API_KEY,
-            'secret-key': env.STEADFAST_SECRET_KEY,
-          },
-        })
-      } catch (error) {
-        console.error('Steadfast fraud check failed', error)
-        return json({ error: 'Could not connect to Steadfast for fraud check. Please retry.' }, 502, cors)
-      }
-      const result = await courierResponse.json().catch(() => ({}))
-      if (!courierResponse.ok || (result.status != null && result.status !== 200)) {
-        const message = typeof result.message === 'string' && result.message.trim()
-          ? result.message.trim()
-          : `Steadfast fraud check failed (HTTP ${courierResponse.status}).`
-        return json({ error: message.slice(0, 300) }, 502, cors)
-      }
-      return json(result, 200, cors)
+      return handleSteadfastFraudCheck(request, env, url, cors)
     }
 
     if (request.method === 'POST' && url.pathname === '/steadfast/dispatch') {
-      if (claims && !await hasAdminRole(request, env, claims)) return json({ error: 'Admin access is required to dispatch orders.' }, 403, cors)
-      if (!env.STEADFAST_API_KEY || !env.STEADFAST_SECRET_KEY) {
-        return json({ error: 'Steadfast API credentials are not configured on the media Worker.' }, 503, cors)
-      }
-      let input
-      try { input = await request.json() } catch { return json({ error: 'Invalid dispatch details.' }, 400, cors) }
-      if (!input || typeof input !== 'object' || Array.isArray(input)) return json({ error: 'Invalid dispatch details.' }, 400, cors)
-      const invoice = String(input.invoice || '').trim().slice(0, 80)
-      const recipientName = String(input.recipient_name || '').trim().slice(0, 100)
-      const rawPhone = String(input.recipient_phone || '').replace(/[^\d]/g, '')
-      const recipientPhone = rawPhone.startsWith('8801') && rawPhone.length === 13 ? `0${rawPhone.slice(3)}` : rawPhone.slice(0, 20)
-      const recipientAddress = String(input.recipient_address || '').trim().slice(0, 250)
-      const codAmount = Number(input.cod_amount)
-      if (!invoice || !recipientName || recipientPhone.length < 11 || !recipientAddress || !Number.isFinite(codAmount) || codAmount < 0) {
-        return json({ error: 'Enter a valid recipient name, phone, address, and COD amount.' }, 400, cors)
-      }
-      const rawAlternativePhone = String(input.alternative_phone || '').replace(/[^\d]/g, '')
-      const itemDescription = String(input.item_description || '').trim().slice(0, 200)
-      const payload = {
-        invoice,
-        recipient_name: recipientName,
-        recipient_phone: recipientPhone,
-        recipient_address: recipientAddress,
-        cod_amount: String(Math.round(codAmount)),
-        recipient_email: String(input.recipient_email || '').trim().slice(0, 180),
-        alternative_phone: rawAlternativePhone.startsWith('8801') && rawAlternativePhone.length === 13 ? `0${rawAlternativePhone.slice(3)}` : rawAlternativePhone.slice(0, 20),
-        ...(itemDescription ? { item_description: itemDescription } : {}),
-        note: String(input.note || '').trim().slice(0, 250),
-      }
-      let courierResponse
-      try {
-        courierResponse = await fetch('https://portal.packzy.com/api/v1/create_order', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'api-key': env.STEADFAST_API_KEY,
-            'secret-key': env.STEADFAST_SECRET_KEY,
-          },
-          body: JSON.stringify(payload),
-        })
-      } catch (error) {
-        console.error('Steadfast request failed', error)
-        return json({ error: 'Could not connect to Steadfast. Please retry.' }, 502, cors)
-      }
-      const result = await courierResponse.json().catch(() => ({}))
-      if (!courierResponse.ok || result.status !== 200 || !result.consignment) {
-        const detail = result.errors && typeof result.errors === 'object'
-          ? Object.values(result.errors).flat().map(String).join(' ')
-          : ''
-        const reason = [typeof result.message === 'string' ? result.message : '', detail].filter(Boolean).join(' - ')
-        console.error('Steadfast rejected consignment', invoice, courierResponse.status, reason.slice(0, 200))
-        return json({ error: (reason || `Steadfast could not create this consignment (HTTP ${courierResponse.status}).`).slice(0, 300) }, 502, cors)
-      }
-      const trackingUrl = result.tracking_url || result.tracking_link || result.public_tracking_url || result.customer_tracking_url
-        || result.consignment.tracking_url || result.consignment.tracking_link || result.consignment.public_tracking_url || result.consignment.customer_tracking_url || ''
-      return json({
-        tracking_code: String(result.consignment.tracking_code || ''),
-        tracking_url: String(trackingUrl),
-        tracking_link: String(trackingUrl),
-        consignment_id: String(result.consignment.consignment_id || ''),
-        consignment: result.consignment,
-      }, 201, cors)
+      if (!await hasAdminRole(request, env, claims)) return json({ error: 'Admin access is required to dispatch orders.' }, 403, cors)
+      return handleSteadfastDispatch(request, env, cors)
+    }
+
+    const statusMatch = url.pathname.match(/^\/steadfast\/status\/([^/]+)$/)
+    if (request.method === 'GET' && statusMatch) {
+      if (!await hasAdminRole(request, env, claims)) return json({ error: 'Admin access is required to refresh courier status.' }, 403, cors)
+      return handleSteadfastStatusRefresh(request, env, statusMatch[1], cors)
+    }
+
+    if (request.method === 'GET' && url.pathname === '/steadfast/webhook-logs') {
+      if (!await hasAdminRole(request, env, claims)) return json({ error: 'Admin access is required to view webhook logs.' }, 403, cors)
+      return handleSteadfastWebhookLogs(request, env, url, cors)
     }
 
     if (request.method === 'GET' && url.pathname === '/books') {

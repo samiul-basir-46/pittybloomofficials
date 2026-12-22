@@ -16,6 +16,7 @@ import { ABOUT_LAYOUT, SITE } from '../config/site'
 import { frameSizeIdFor } from '../utils/frameSizeMapping'
 import { parseOptions } from '../utils/options'
 import { requiredAdvanceFor } from '../utils/advancePayment'
+import { appendTrackingHistory } from '../utils/steadfastTracking'
 import { MANUAL_ORDER_CATALOG_DEFAULTS } from '../../pages/manual-order/catalog'
 import { adminAuth, adminDb, auth, db, firebaseConfigured } from './firebaseClient'
 import { collection as fsCollection, deleteDoc, doc, documentId, getDoc, getDocs, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where } from 'firebase/firestore'
@@ -254,10 +255,25 @@ export const productsApi = {
 export const frameProductsApi = collection('frameProducts', frameProducts, (items) => [...items].sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99)))
 export const addonsApi = collection('addons', addons)
 const localOrdersApi = collection('orders', [], (items) => [...items].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || ''))))
+const STATUS_HISTORY_LABEL = {
+  New: 'Order placed.',
+  Confirmed: 'Order confirmed by admin.',
+  'In production': 'Order moved to preparing / production.',
+  Shipped: 'Order marked as dispatched.',
+  Delivered: 'Order marked as delivered.',
+  Cancelled: 'Order cancelled by admin.',
+}
 const changeLocalOrderStatus = async (id, status, fields = {}) => {
   const order = (await localOrdersApi.list()).find((item) => item.id === id)
   if (!order) throw new Error('Order not found.')
-  return localOrdersApi.save({ ...order, ...fields, status })
+  const changedAt = fields.statusUpdatedAt || new Date().toISOString()
+  const trackingHistory = fields.trackingHistory ?? appendTrackingHistory(order.trackingHistory, {
+    status,
+    timestamp: changedAt,
+    source: 'Admin',
+    description: STATUS_HISTORY_LABEL[status] || `Order status changed to ${status}.`,
+  })
+  return localOrdersApi.save({ ...order, ...fields, status, statusUpdatedAt: changedAt, trackingHistory })
 }
 const dhakaOrderDay = (date = new Date()) => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en', {
@@ -421,9 +437,39 @@ export const ordersApi = !firebaseConfigured ? {
     return onSnapshot(doc(db, 'orders', clean), (snapshot) => onChange(snapshot.exists() ? snapshot.data() : null), onError)
   },
   updateStatus: async (id, status, fields = {}) => {
+    const changedAt = fields.statusUpdatedAt || new Date().toISOString()
     const localOrder = (await localOrdersApi.list()).find((order) => order.id === id)
-    if (localOrder) await localOrdersApi.save({ ...localOrder, ...fields, status })
-    await updateDoc(doc(adminDb, 'orders', id), { ...fields, status })
+    if (localOrder) {
+      const localHistory = fields.trackingHistory ?? appendTrackingHistory(localOrder.trackingHistory, {
+        status,
+        timestamp: changedAt,
+        source: 'Admin',
+        description: STATUS_HISTORY_LABEL[status] || `Order status changed to ${status}.`,
+      })
+      await localOrdersApi.save({ ...localOrder, ...fields, status, statusUpdatedAt: changedAt, trackingHistory: localHistory })
+    }
+    const ref = doc(adminDb, 'orders', id)
+    let trackingHistory = fields.trackingHistory
+    if (!trackingHistory) {
+      try {
+        const snapshot = await getDoc(ref)
+        const existingHistory = snapshot.exists() ? snapshot.data()?.trackingHistory : []
+        trackingHistory = appendTrackingHistory(existingHistory, {
+          status,
+          timestamp: changedAt,
+          source: 'Admin',
+          description: STATUS_HISTORY_LABEL[status] || `Order status changed to ${status}.`,
+        })
+      } catch {
+        // Still update the status even if reading existing history fails.
+      }
+    }
+    await updateDoc(ref, {
+      ...fields,
+      status,
+      statusUpdatedAt: changedAt,
+      ...(trackingHistory ? { trackingHistory } : {}),
+    })
   },
   save: async (order) => {
     const ref = doc(adminDb, 'orders', order.id)

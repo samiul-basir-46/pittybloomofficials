@@ -338,6 +338,65 @@ function priceWithOffers(unitPrice, packs, quantity) {
   return { total, applied }
 }
 
+// Photo Strip combo + single remainder pricing (mirrors frontend photoStripPricing).
+function pricePhotoStrips(unitPrice, packs, quantity) {
+  const pieces = Math.min(9999, Math.max(0, Math.floor(Number(quantity)) || 0))
+  const base = Number(unitPrice) || 0
+  const regular = Math.round(base * pieces)
+  if (pieces === 0 || !packs.length) return { total: regular, applied: null, breakdown: '' }
+
+  const maxPackPieces = packs[packs.length - 1].pieces
+  const limit = pieces + maxPackPieces
+  const dp = new Array(limit + 1).fill(Infinity)
+  const choice = new Array(limit + 1).fill(null)
+  dp[0] = 0
+
+  for (let i = 1; i <= limit; i += 1) {
+    if (base > 0 && dp[i - 1] + base < dp[i]) {
+      dp[i] = dp[i - 1] + base
+      choice[i] = null
+    }
+    for (const pack of packs) {
+      if (pack.pieces <= i && dp[i - pack.pieces] + pack.price < dp[i]) {
+        dp[i] = dp[i - pack.pieces] + pack.price
+        choice[i] = pack
+      }
+    }
+  }
+
+  let bestCount = pieces
+  let bestTotal = dp[pieces]
+  for (let k = pieces + 1; k <= limit; k += 1) {
+    if (dp[k] < bestTotal) {
+      bestTotal = dp[k]
+      bestCount = k
+    }
+  }
+
+  if (!Number.isFinite(bestTotal) || bestTotal >= regular) {
+    return { total: regular, applied: null, breakdown: '' }
+  }
+
+  const packCounts = new Map()
+  let singles = 0
+  let cursor = bestCount
+  while (cursor > 0) {
+    const picked = choice[cursor]
+    if (picked) {
+      const current = packCounts.get(picked.pieces)
+      packCounts.set(picked.pieces, { pack: picked, count: (current?.count || 0) + 1 })
+      cursor -= picked.pieces
+    } else {
+      singles += 1
+      cursor -= 1
+    }
+  }
+  const usedPacks = [...packCounts.values()].sort((a, b) => b.pack.pieces - a.pack.pieces)
+  const parts = usedPacks.map(({ pack, count }) => `${count}× ${pack.pieces}-combo`)
+  if (singles > 0) parts.push(`${singles} single`)
+  return { total: Math.round(bestTotal), applied: usedPacks[0]?.pack ?? null, breakdown: parts.join(' + ') }
+}
+
 function labelArea(area) { return area === 'inside' ? 'Inside Dhaka' : 'Outside Dhaka' }
 function bdShortDate(date = new Date()) {
   const { year, month, day } = dhakaNow(date)
@@ -490,7 +549,7 @@ export async function handleGuestOrder(request, env, cors) {
       if (stripQuantity > 9999) throw new Error('The total Photo Strip quantity cannot be greater than 9999.')
       const product = config.photoStripProduct
       const packs = (Array.isArray(product?.packs) ? product.packs : []).map((pack) => ({ pieces: Number(pack.pieces), price: Number(pack.price) })).filter((pack) => Number.isInteger(pack.pieces) && pack.pieces > 0 && Number.isFinite(pack.price) && pack.price > 0).sort((a, b) => a.pieces - b.pieces)
-      const aggregatePrice = priceWithOffers(Number(product.unitPrice), packs, stripQuantity)
+      const aggregatePrice = pricePhotoStrips(Number(product.unitPrice), packs, stripQuantity)
       let allocated = 0
       photoStripItems.forEach((item, index) => {
         const quantity = Number(item.meta.photoStripQuantity)
@@ -498,7 +557,9 @@ export async function handleGuestOrder(request, env, cors) {
         allocated += linePrice
         item.qty = 1
         item.price = linePrice
-        if (aggregatePrice.applied && index === 0) item.optionLabel += ` · combo ${aggregatePrice.applied.pieces}+ offer`
+        if (index === 0 && (aggregatePrice.breakdown || aggregatePrice.applied)) {
+          item.optionLabel += ` · ${aggregatePrice.breakdown || `combo ${aggregatePrice.applied.pieces}+ offer`}`
+        }
       })
     }
     const hasRush = orderItems.some((item) => item.kind === 'magazine' || item.kind === 'song-book')

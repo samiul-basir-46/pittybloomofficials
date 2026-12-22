@@ -17,7 +17,7 @@ import { deliveryFee, detectOrderImageType, dhakaToday, expeditedSurcharge, mini
 import { inputClass } from '../../admin/classes'
 import { MANUAL_ORDER_CATALOG_DEFAULTS, mergeManualOrderCatalog, miniPhotoLimits } from './catalog'
 import MagazineSizePreview from './MagazineSizePreview'
-import { polaroidPricing } from '../polaroids/packs'
+import { photoStripPricing, polaroidPricing } from '../polaroids/packs'
 import { magazinePhotoGuide } from '../../shared/utils/magazinePhotoGuide'
 
 import { availableSizes, giftCardPrice, sizeById } from '../gift-card/sizes'
@@ -330,7 +330,7 @@ export default function ManualOrderPage() {
   const photoStripDesigns = (Array.isArray(photoStripProduct?.designs) ? photoStripProduct.designs : []).filter((design) => design?.id && design.image)
   const pricedPolaroids = polaroidPricing({ ...polaroidProduct, unitPrice: polaroidUnitPrice }, Number(polaroid.quantity) || polaroidMinimum)
   const photoStripQuantity = photoStrips.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0)
-  const pricedPhotoStrip = polaroidPricing(photoStripProduct, photoStripQuantity || 1)
+  const pricedPhotoStrip = photoStripPricing(photoStripProduct, photoStripQuantity || 1)
   useEffect(() => { setPolaroid((current) => Number(current.quantity) < polaroidMinimum ? { ...current, quantity: polaroidMinimum } : current) }, [polaroidMinimum, polaroidProduct?.id])
   const frameProduct = productCatalog.find((product) => product.id === 'frame')
   const frameOptions = useMemo(() => parseOptions(frameProduct?.options), [frameProduct?.options])
@@ -453,7 +453,7 @@ export default function ManualOrderPage() {
     if (id === 'frames') return Math.min(...frameOptions.map((option) => option.price).filter((price) => price > 0), Infinity)
     if (id === 'miniMagazines') return Number(miniProducts[0]?.price)
     if (id === 'magazines') return Math.min(...magazineOptions.map((option) => option.price).filter((price) => price > 0), Infinity)
-    if (id === 'photoStrip') return photoStripPrice ? polaroidPricing(photoStripProduct, 1).total : Infinity
+    if (id === 'photoStrip') return photoStripPrice ? photoStripPricing(photoStripProduct, 1).total : Infinity
     if (id === 'songBooks') return Number(songProducts[0]?.price12)
     if (id === 'giftCards') return Math.min(...availableSizes(giftProducts[0]).map((size) => giftCardPrice(giftProducts[0], size.id)), Infinity)
     if (id === 'wishCards') return Math.min(...availableSizes(wishProducts[0]).map((size) => giftCardPrice(wishProducts[0], size.id)), Infinity)

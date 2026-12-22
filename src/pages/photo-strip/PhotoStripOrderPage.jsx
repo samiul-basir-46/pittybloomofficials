@@ -16,7 +16,7 @@ import { formatPrice } from '../../shared/utils/format'
 import { deliveryFee, orderImageType } from '../../shared/utils/manualOrderRules'
 import { inputClass } from '../../admin/classes'
 import { photoStore } from '../order/lib/photoStore'
-import { polaroidPricing } from '../polaroids/packs'
+import { photoStripPricing } from '../polaroids/packs'
 import { cleanInstagram, instagramProblem } from '../order/lib/validation'
 
 const areaLabel = (area) => area === 'inside' ? 'Inside Dhaka' : area === 'outside' ? 'Outside Dhaka' : ''
@@ -54,7 +54,7 @@ export default function PhotoStripOrderPage() {
   const [, refreshPhotos] = useReducer((value) => value + 1, 0)
   const photoKeyOf = (strip) => `photo-strip-${strip.key}`
   const totalQty = strips.reduce((sum, strip) => sum + (Number(strip.quantity) || 0), 0)
-  const pricing = hasQuantityPricing ? polaroidPricing({ ...product, unitPrice }, totalQty || 1) : null
+  const pricing = hasQuantityPricing ? photoStripPricing({ ...product, unitPrice }, totalQty || 1) : null
 
   useEffect(() => {
     if (!preview) return undefined
@@ -165,7 +165,7 @@ export default function PhotoStripOrderPage() {
         return {
           kind: 'product', id: product.id, name: product.name, image: selectedDesign.image || product.image,
           optionId: hasQuantityPricing ? 'photo-strip-piece' : option.id,
-          optionLabel: `${quantity} strip${quantity === 1 ? '' : 's'}${selectedDesign.id === CUSTOM_DESIGN.id ? ' · Own design' : selectedDesign.name ? ` · ${selectedDesign.name}` : ''}${pricing?.applied && index === 0 ? ` · offer: ${pricing.applied.pieces}+` : ''}`,
+          optionLabel: `${quantity} strip${quantity === 1 ? '' : 's'}${selectedDesign.id === CUSTOM_DESIGN.id ? ' · Own design' : selectedDesign.name ? ` · ${selectedDesign.name}` : ''}${index === 0 && (pricing?.breakdown || pricing?.applied) ? ` · ${pricing.breakdown || `offer: ${pricing.applied.pieces}+`}` : ''}`,
           price: allocated / quantity, mrp: hasQuantityPricing ? 0 : option.mrp, qty: quantity,
           design: { id: selectedDesign.id, name: selectedDesign.name || '', image: selectedDesign.image || '', custom: selectedDesign.id === CUSTOM_DESIGN.id },
           note: strip.notes || '', meta: { cartConfigId: newKey(), stripQuantity: quantity },
@@ -192,7 +192,7 @@ export default function PhotoStripOrderPage() {
       <form noValidate onSubmit={placeOrder} className="mt-7 grid min-w-0 gap-6 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,.8fr)]">
         <section className="min-w-0 space-y-5 rounded-2xl border border-sand bg-white p-4 shadow-sm sm:p-7">
           {(cartMode || step === 1) && <>
-          <div className="flex items-start justify-between gap-3 rounded-xl bg-cream px-3 py-3 sm:px-4"><div className="min-w-0"><p className="font-semibold">{totalQty} strip{totalQty === 1 ? '' : 's'} total</p><p className="mt-0.5 text-xs leading-4 text-ink/60">Set a quantity to repeat a design, or add another design.</p></div><div className="shrink-0 text-right"><p className="whitespace-nowrap font-semibold text-brand">{formatPrice(total)}</p>{pricing?.saving > 0 && <p className="whitespace-nowrap text-xs text-green-700">Save {formatPrice(pricing.saving)}</p>}</div></div>
+          <div className="flex items-start justify-between gap-3 rounded-xl bg-cream px-3 py-3 sm:px-4"><div className="min-w-0"><p className="font-semibold">{totalQty} strip{totalQty === 1 ? '' : 's'} total</p><p className="mt-0.5 text-xs leading-4 text-ink/60">{pricing?.breakdown ? `Applied: ${pricing.breakdown}` : 'Set a quantity to repeat a design, or add another design.'}</p></div><div className="shrink-0 text-right"><p className="whitespace-nowrap font-semibold text-brand">{formatPrice(total)}</p>{pricing?.saving > 0 && <p className="whitespace-nowrap text-xs text-green-700">Save {formatPrice(pricing.saving)}</p>}</div></div>
           <div className="space-y-4">{strips.map((strip, stripIndex) => {
             const selectedDesign = findDesign(strip.designId)
             const photos = photoStore.list(photoKeyOf(strip))

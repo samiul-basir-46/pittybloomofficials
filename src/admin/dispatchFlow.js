@@ -1,15 +1,36 @@
+import { appendTrackingHistory, normalizeCourierStatus, safeSteadfastTrackingUrl } from '../shared/utils/steadfastTracking'
+
 // Courier hand-off for an order, split in two phases so a local save problem can never be reported as a courier failure
 // and a shipment that already exists is never created twice.
 const pendingKey = (orderId) => `pb:pending-shipment:${orderId}`
 
-export const shipmentFields = (result, form, now = new Date()) => {
+export const shipmentFields = (result, form, now = new Date(), order = null) => {
   const trackingNumber = String(result.tracking_code)
-  const trackingUrl = String(result.consignment?.tracking_link || result.consignment?.tracking_url || result.tracking_link || result.tracking_url || result.public_tracking_url || result.customer_tracking_url || '')
+  const rawTrackingUrl = String(result.consignment?.tracking_link || result.consignment?.tracking_url || result.tracking_link || result.tracking_url || result.public_tracking_url || result.customer_tracking_url || '')
+  const trackingUrl = safeSteadfastTrackingUrl(rawTrackingUrl)
   const consignmentId = String(result.consignment_id || '')
+  const dispatchDate = String(result.dispatch_date || now.toISOString())
+  const courierStatus = normalizeCourierStatus(result.courier_status || result.consignment?.status || 'in_review') || 'in_review'
+  const courierInvoice = String(result.courier_invoice || order?.id || '')
+  const trackingHistory = Array.isArray(result.tracking_history) && result.tracking_history.length
+    ? result.tracking_history
+    : appendTrackingHistory(order?.trackingHistory, {
+        status: 'Shipped',
+        courierStatus,
+        eventType: 'dispatch',
+        timestamp: dispatchDate,
+        source: 'API',
+        description: `Dispatched via Steadfast Courier (Consignment #${consignmentId || '—'}${courierInvoice ? `, Invoice ${courierInvoice}` : ''}).`,
+      })
   return {
     status: 'Shipped',
-    statusUpdatedAt: now.toISOString(),
+    statusUpdatedAt: dispatchDate,
+    dispatchDate,
+    lastTrackingSyncAt: dispatchDate,
     courierName: 'Steadfast Courier',
+    courierInvoice,
+    courierStatus,
+    courierStatusUpdatedAt: dispatchDate,
     trackingNumber,
     trackingUrl,
     tracking_link: trackingUrl,
@@ -23,6 +44,7 @@ export const shipmentFields = (result, form, now = new Date()) => {
     shippingAddress: form.recipient_address,
     codAmount: Number(form.cod_amount) || 0,
     ...(String(form.note || '').trim() ? { deliveryNote: String(form.note).trim() } : {}),
+    trackingHistory,
   }
 }
 
@@ -56,7 +78,7 @@ export async function dispatchOrder({ order, form, email = '', createConsignment
     return { ok: false, stage: 'courier', message: error instanceof Error ? error.message : 'Steadfast dispatch failed.' }
   }
   if (!result?.tracking_code) return { ok: false, stage: 'courier', message: 'Steadfast accepted the request but returned no tracking code. Check the Steadfast panel for invoice ' + order.id + ' before retrying.' }
-  const fields = shipmentFields(result, form)
+  const fields = shipmentFields(result, form, new Date(), order)
   writePending(order.id, fields, storage)
   return finishSave({ order, fields, recordShipment, storage })
 }

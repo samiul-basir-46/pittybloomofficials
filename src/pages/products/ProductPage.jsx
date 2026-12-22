@@ -13,7 +13,7 @@ import { parseOptions } from '../../shared/utils/options'
 import { formatPrice } from '../../shared/utils/format'
 import { inputClass } from '../../admin/classes'
 import ExpandableText from '../../shared/ui/ExpandableText'
-import { polaroidPricing, validPacks } from '../polaroids/packs'
+import { photoStripPricing, polaroidPricing, validPacks } from '../polaroids/packs'
 
 function Detail({ product, options }) {
   const navigate = useNavigate()
@@ -31,7 +31,9 @@ function Detail({ product, options }) {
   const unitPrice = isPhotoStrip ? Number(product.unitPrice) || option.price : Number(product.unitPrice) || 8
   const packs = hasQuantityPricing ? validPacks(product) : []
   const previewDesigns = isPhotoStrip ? (Array.isArray(product.designs) ? product.designs : []).filter((design) => design?.id && design.image) : []
-  const pricing = hasQuantityPricing ? polaroidPricing({ ...product, unitPrice }, qty) : null
+  const pricing = hasQuantityPricing
+    ? (isPhotoStrip ? photoStripPricing({ ...product, unitPrice }, qty) : polaroidPricing({ ...product, unitPrice }, qty))
+    : null
   const displayPrice = hasQuantityPricing ? pricing.total : option.price
   const save = hasQuantityPricing ? pricing.saving : option.mrp - option.price
   const line = () => ({
@@ -40,7 +42,7 @@ function Detail({ product, options }) {
     optionId: hasQuantityPricing ? `${product.id}-piece` : option.id,
     name: product.name,
     image: product.image,
-    optionLabel: hasQuantityPricing ? `${qty} ${isPhotoStrip ? 'strip' : 'piece'}${qty === 1 ? '' : 's'}${pricing?.applied ? ` · offer: ${pricing.applied.pieces}+` : ` · ৳${unitPrice} each`}` : option.label,
+    optionLabel: hasQuantityPricing ? `${qty} ${isPhotoStrip ? 'strip' : 'piece'}${qty === 1 ? '' : 's'}${pricing?.breakdown ? ` · ${pricing.breakdown}` : pricing?.applied ? ` · offer: ${pricing.applied.pieces}+` : ` · ৳${unitPrice} each`}` : option.label,
     price: hasQuantityPricing ? (packs.length ? pricing.total : unitPrice) : option.price,
     mrp: hasQuantityPricing ? 0 : option.mrp,
     qty: hasQuantityPricing && packs.length ? 1 : qty,

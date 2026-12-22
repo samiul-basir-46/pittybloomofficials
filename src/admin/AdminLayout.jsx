@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useMatch } from 'react-router-dom'
-import { Banknote, BookOpen, Check, CircleCheck, Gift, CircleX, ClipboardList, ExternalLink, Image as ImageIcon, LayoutDashboard, LogOut, Menu, PackagePlus, Settings, SlidersHorizontal, Upload, Wallet, X } from 'lucide-react'
+import { Banknote, BookOpen, Check, CircleCheck, Gift, CircleX, ClipboardList, ExternalLink, Image as ImageIcon, LayoutDashboard, LogOut, Menu, PackagePlus, Settings, SlidersHorizontal, Truck, Upload, Wallet, X } from 'lucide-react'
 import { SECTIONS } from './sections'
 import { dismissBookUpload, getBookUploads, subscribeBookUploads } from '../shared/services/bookUploadQueue'
 import { advancePaymentsApi } from '../shared/services/advancePaymentService'
+import { ordersApi } from '../shared/services/contentService'
 import { PAYMENT_STATUS } from '../shared/utils/advancePayment'
 import { useAdminAuth } from './AdminAuthContext'
 
@@ -11,6 +12,7 @@ const NAV_GROUPS = [
   { links: [
     { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
     { to: '/admin/orders', label: 'Orders', icon: ClipboardList },
+    { to: '/admin/dispatched-orders', label: 'Dispatched orders', icon: Truck },
     { to: '/admin/advance-payments', label: 'Advance Payments', icon: Wallet },
     { to: '/admin/manual-order', label: 'Manual order', icon: PackagePlus },
     { to: '/admin/completed-orders', label: 'Completed orders', icon: CircleCheck },
@@ -82,12 +84,14 @@ export default function AdminLayout() {
   const wide = useMatch('/admin/orders/:id')
   const dashboard = useMatch({ path: '/admin', end: true })
   const ordersList = useMatch({ path: '/admin/orders', end: true })
+  const dispatchedOrdersList = useMatch('/admin/dispatched-orders')
   const advancePaymentsList = useMatch('/admin/advance-payments')
   const completedOrdersList = useMatch('/admin/completed-orders')
   const cancelledOrdersList = useMatch('/admin/cancelled-orders')
-  const wideList = ordersList || advancePaymentsList || completedOrdersList || cancelledOrdersList
+  const wideList = ordersList || dispatchedOrdersList || advancePaymentsList || completedOrdersList || cancelledOrdersList
   const [menuOpen, setMenuOpen] = useState(false)
   const [pendingPayments, setPendingPayments] = useState(0)
+  const [dispatchedCount, setDispatchedCount] = useState(0)
   const navRef = useRef(null)
   const hasMeasuredPillRef = useRef(false)
   const [navPill, setNavPill] = useState({ top: 0, height: 0, visible: false, animate: false })
@@ -117,12 +121,20 @@ export default function AdminLayout() {
     const onResize = () => measure(false)
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [location.pathname, menuOpen, pendingPayments])
+  }, [location.pathname, menuOpen, pendingPayments, dispatchedCount])
 
   useEffect(() => {
     if (!user || !isAdmin) return undefined
     return advancePaymentsApi.watchAll(
       (list) => setPendingPayments(list.filter((item) => item.status === PAYMENT_STATUS.PENDING).length),
+      () => {},
+    )
+  }, [user, isAdmin])
+
+  useEffect(() => {
+    if (!user || !isAdmin) return undefined
+    return ordersApi.watchAdmin?.(
+      (list) => setDispatchedCount(list.filter((item) => item.status === 'Shipped').length),
       () => {},
     )
   }, [user, isAdmin])
@@ -194,6 +206,11 @@ export default function AdminLayout() {
                         ? <img src={iconSrc} alt="" aria-hidden="true" className={`size-[17px] shrink-0 object-contain transition-all duration-200 ${isActive ? 'scale-105 brightness-0 invert' : ''}`} />
                         : <Icon size={17} strokeWidth={1.8} className={`shrink-0 transition-transform duration-200 ${isActive ? 'scale-105' : ''}`} />}
                       <span className="flex-1">{label}</span>
+                      {to === '/admin/dispatched-orders' && dispatchedCount > 0 && (
+                        <span className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums transition-colors duration-200 ${isActive ? 'bg-white text-brand' : 'bg-[#E1E8EE] text-[#33495C]'}`}>
+                          {dispatchedCount}
+                        </span>
+                      )}
                       {to === '/admin/advance-payments' && pendingPayments > 0 && (
                         <span className={`inline-flex min-w-5 items-center justify-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums transition-colors duration-200 ${isActive ? 'bg-white text-brand' : 'bg-brand text-white'}`}>
                           {!isActive && <span className="size-1.5 rounded-full bg-amber-300 animate-pulse" aria-hidden="true" />}
@@ -214,7 +231,7 @@ export default function AdminLayout() {
           </button>
         </div>
       </aside>
-      <main className={`min-w-0 flex-1 p-4 sm:p-8 ${ordersList ? 'lg:px-6 lg:py-8' : 'lg:p-10'}`}>
+      <main className={`min-w-0 flex-1 p-4 sm:p-8 ${ordersList || dispatchedOrdersList ? 'lg:px-6 lg:py-8' : 'lg:p-10'}`}>
         <div key={location.pathname} className={`admin-page-enter mx-auto ${wide ? 'max-w-6xl' : wideList || dashboard ? 'max-w-none' : 'max-w-4xl'}`}>
           <Outlet />
         </div>

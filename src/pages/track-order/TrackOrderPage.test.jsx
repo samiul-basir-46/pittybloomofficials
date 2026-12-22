@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import TrackOrderPage from './TrackOrderPage'
 import { SettingsProvider } from '../../shared/context/SettingsContext'
@@ -29,8 +29,15 @@ describe('TrackOrderPage', () => {
       statusUpdatedAt: '2026-12-10T05:00:00.000Z',
       source: 'Manual guest order',
       courierName: 'Steadfast Courier',
+      courierStatus: 'pending',
+      consignmentId: '123456',
+      dispatchDate: '2026-12-10T05:00:00.000Z',
       trackingNumber: 'SF-998877',
       trackingUrl: 'https://steadfast.com.bd/t/SF-998877',
+      trackingHistory: [
+        { status: 'Shipped', courierStatus: 'in_review', eventType: 'dispatch', timestamp: '2026-12-10T05:00:00.000Z', source: 'API', description: 'Dispatched via Steadfast Courier.' },
+        { status: 'Shipped', courierStatus: 'pending', stage: 'in_transit', eventType: 'tracking_update', timestamp: '2026-12-10T09:00:00.000Z', source: 'Webhook', description: 'Consignment sent to CUMILLA HUB.' },
+      ],
       customer: { name: 'Tanha', recipient: 'Tanha', phone: '01811761615', address: 'House 67, Cumilla' },
       deliveryInfo: { location: 'outside', locationLabel: 'Outside Dhaka', city: 'Cumilla', date: '2026-12-13' },
       items: [{ kind: 'magazine', id: 'custom-magazine', name: 'Magazine', optionLabel: 'A4 · 4 Pages', qty: 1, price: 299 }],
@@ -44,8 +51,17 @@ describe('TrackOrderPage', () => {
     await user.click(screen.getByRole('button', { name: /track order/i }))
 
     expect(await screen.findByRole('heading', { name: /Order #PB-261210-G01/i })).toBeInTheDocument()
-    expect(screen.getByText('Preparing your order')).toBeInTheDocument()
+    const timeline = within(screen.getByRole('list', { name: /order tracking timeline/i }))
+    expect(timeline.getByText('Order Placed')).toBeInTheDocument()
+    expect(timeline.getByText('Order Confirmed')).toBeInTheDocument()
+    expect(timeline.getByText('Processing')).toBeInTheDocument()
+    expect(timeline.getByText('Dispatched')).toBeInTheDocument()
+    expect(timeline.getByText('In Transit')).toBeInTheDocument()
+    expect(timeline.getByText('Out for Delivery')).toBeInTheDocument()
+    expect(timeline.getByText('Delivered')).toBeInTheDocument()
     expect(screen.getByText('SF-998877')).toBeInTheDocument()
+    expect(screen.getByText('123456')).toBeInTheDocument()
+    expect(screen.getByText('Consignment sent to CUMILLA HUB.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /track parcel/i })).toHaveAttribute('href', 'https://steadfast.com.bd/t/SF-998877')
     expect(screen.getByText('Magazine')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /view invoice/i })).toBeInTheDocument()

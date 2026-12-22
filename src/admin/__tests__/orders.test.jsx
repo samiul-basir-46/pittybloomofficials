@@ -48,6 +48,8 @@ describe('Admin orders: list and separate detail page', () => {
     const row = within(link.closest('tr'))
     expect(row.getByText('Fahim')).toBeInTheDocument()
     expect(row.getByText('Pending')).toBeInTheDocument()
+    expect(row.getByText(/Monday, 19 October 2026/)).toBeInTheDocument()
+    expect(row.queryByText(/Adv:/)).not.toBeInTheDocument()
     // The details are NOT in the list
     expect(screen.queryByText('Sarah Ahmed')).not.toBeInTheDocument()
     expect(screen.queryByText(/Delivery charge/)).not.toBeInTheDocument()
@@ -59,21 +61,52 @@ describe('Admin orders: list and separate detail page', () => {
     expect(screen.getAllByText('Gift Box').length).toBeGreaterThan(0)
   })
 
-  it('search and status filter narrow the list', async () => {
+  it('search and status filter narrow the list, and dispatched orders live in their own section', async () => {
     await ordersApi.save(order('PB-1', 'Fahim'))
-    await ordersApi.save(order('PB-2', 'Nusrat', { status: 'Shipped', createdAt: '2026-10-18T10:00:00.000Z' }))
+    await ordersApi.save(order('PB-2', 'Nusrat', {
+      status: 'Shipped',
+      courierStatus: 'in_review',
+      trackingNumber: 'SF-778899',
+      consignmentId: '445566',
+      createdAt: '2026-10-18T10:00:00.000Z',
+    }))
+    await ordersApi.save(order('PB-3', 'Rafi', { status: 'Confirmed', createdAt: '2026-10-18T09:00:00.000Z' }))
     const user = userEvent.setup()
     open('/admin/orders')
     await screen.findByRole('link', { name: /PB-1/ })
-    await user.type(screen.getByRole('searchbox'), 'nusrat')
-    expect(screen.queryByRole('link', { name: /PB-1/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /PB-2/ })).toBeInTheDocument()
-    await user.clear(screen.getByRole('searchbox'))
-    await user.selectOptions(screen.getByLabelText('Status'), 'pending')
+    // Dispatched order PB-2 is NOT mixed into active Orders anymore
     expect(screen.queryByRole('link', { name: /PB-2/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /PB-1/ })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /PB-3/ })).toBeInTheDocument()
+
+    await user.type(screen.getByRole('searchbox'), 'rafi')
+    expect(screen.queryByRole('link', { name: /PB-1/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /PB-3/ })).toBeInTheDocument()
+    await user.clear(screen.getByRole('searchbox'))
+    await user.selectOptions(screen.getByLabelText('Status'), 'Confirmed')
+    expect(screen.queryByRole('link', { name: /PB-1/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /PB-3/ })).toBeInTheDocument()
     await user.type(screen.getByRole('searchbox'), 'zzz')
     expect(screen.getByText(/no orders match these filters/i)).toBeInTheDocument()
+
+    // Navigate to Dispatched orders tab
+    await user.click(screen.getByRole('link', { name: /dispatched orders/i }))
+    expect(await screen.findByRole('heading', { name: /dispatched orders/i })).toBeInTheDocument()
+    const pb2Link = await screen.findByRole('link', { name: /PB-2/ })
+    const pb2Row = within(pb2Link.closest('tr'))
+    expect(pb2Row.getByText('SF-778899')).toBeInTheDocument()
+    expect(pb2Row.getByText('CID: 445566')).toBeInTheDocument()
+    expect(pb2Row.getByText('In Review')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /PB-1/ })).not.toBeInTheDocument()
+  })
+
+  it('redirects legacy /admin/orders?status=dispatched to /admin/dispatched-orders and shows delivered orders only in Completed', async () => {
+    await ordersApi.save(order('PB-SHIP', 'Nusrat', { status: 'Shipped', trackingNumber: 'SF-111' }))
+    await ordersApi.save(order('PB-DONE', 'Arif', { status: 'Delivered', completedAt: '2026-10-19T10:00:00.000Z' }))
+    open('/admin/orders?status=dispatched')
+
+    expect(await screen.findByRole('heading', { name: /dispatched orders/i })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: /PB-SHIP/ })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /PB-DONE/ })).not.toBeInTheDocument()
   })
 
 

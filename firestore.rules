@@ -3,23 +3,36 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function isAdmin() {
-      return signedIn()
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
-        && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin';
+      return signedIn() && (
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin')
+        || request.auth.token.email == 'pittybloom@gmail.com'
+      );
     }
-    // Anonymous clients can publish only their own-shaped heartbeat/visit payloads.
+    // Anonymous storefront visitors can publish only strict heartbeat/visit shapes.
     // Reading either collection is restricted to the configured admin account.
     match /visitorPresence/{sessionId} {
       allow get, list: if isAdmin();
-      allow create, update: if request.resource.data.keys().hasOnly(['lastSeen'])
-        && request.resource.data.lastSeen is string;
+      allow create, update: if sessionId.size() >= 8 && sessionId.size() <= 128
+        && request.resource.data.keys().hasOnly(['lastSeen', 'lastSeenAt', 'path', 'active'])
+        && (!('lastSeen' in request.resource.data) || request.resource.data.lastSeen is string)
+        && (!('lastSeenAt' in request.resource.data) || request.resource.data.lastSeenAt == request.time)
+        && (!('path' in request.resource.data) || (request.resource.data.path is string && request.resource.data.path.size() <= 120))
+        && (!('active' in request.resource.data) || request.resource.data.active is bool)
+        && ('lastSeen' in request.resource.data || 'lastSeenAt' in request.resource.data);
       allow delete: if false;
     }
     match /visitorVisits/{sessionId} {
       allow get, list: if isAdmin();
-      allow create, update: if request.resource.data.keys().hasOnly(['visitedAt'])
-        && request.resource.data.visitedAt is string;
+      allow create, update: if sessionId.size() >= 8 && sessionId.size() <= 128
+        && request.resource.data.keys().hasOnly(['visitedAt', 'visitedAtTs'])
+        && (!('visitedAt' in request.resource.data) || request.resource.data.visitedAt is string)
+        && (!('visitedAtTs' in request.resource.data) || request.resource.data.visitedAtTs == request.time)
+        && ('visitedAt' in request.resource.data || 'visitedAtTs' in request.resource.data);
       allow delete: if false;
+    }
+    match /visitorPresenceMeta/{docId} {
+      allow read, write: if isAdmin();
     }
     match /orders/{orderId} {
       // Admin is intentionally operated without sign-in. This makes order data

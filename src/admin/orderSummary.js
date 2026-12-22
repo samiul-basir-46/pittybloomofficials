@@ -5,10 +5,10 @@ import { ACTIVE_STATUSES, compareByDelivery, deliveryDateOf, getUrgency, locatio
 //   01712345678 (sarah_a) - A4(2pcs, 8p) ,, Gift Box - birthday | couple - 1557tk - urgent (need 20 October) - Dhaka
 
 const magazineOf = (item) => {
-  const label = item.optionLabel ?? ''
-  const format = item.meta?.format ?? label.match(/\bA[45]\b/)?.[0] ?? 'A4'
-  const found = label.match(/(\d+)\s*Pages?/i)
-  const pages = item.meta?.pages ?? (found ? Number(found[1]) : '')
+  const text = `${item.optionLabel ?? ''} ${item.name ?? ''} ${item.note ?? ''}`
+  const format = (item.meta?.format ?? text.match(/\b(A[45])\b/i)?.[1] ?? 'A4').toUpperCase()
+  const found = text.match(/(\d+)\s*(?:pages?|pgs?|p\b)/i)
+  const pages = Number(item.meta?.pages) || (found ? Number(found[1]) : '')
   return { format, pages }
 }
 
@@ -94,9 +94,7 @@ const titleCase = (text) => text ? text[0].toLocaleUpperCase() + text.slice(1) :
 function magazineText(items) {
   const variants = new Map()
   for (const item of items) {
-    const label = item.optionLabel ?? ''
-    const format = item.meta?.format ?? label.match(/\bA[45]\b/)?.[0] ?? 'A4'
-    const pages = (item.meta?.pages ?? Number(label.match(/(\d+)\s*Pages?/i)?.[1])) || ''
+    const { format, pages } = magazineOf(item)
     const key = `${format}-${pages}`
     const current = variants.get(key) ?? { format, pages, qty: 0 }
     current.qty += Number(item.qty) || 1
@@ -114,7 +112,7 @@ function orderLine(order, section, items, sectionCount, settings, now) {
     ? magazineText(items)
     : items.map((item) => item.kind === 'song-book' ? songBookText(item) : `${item.name}${Number(item.qty) > 1 ? ` (${item.qty}pcs)` : ''}`).join(' + ')
   const occasions = magazine ? [...new Set(items.map((item) => detailValue(item, /^occasion$/i)).filter(Boolean).map((value) => titleCase(value.replace(/^[^\p{L}\p{N}]+/u, '').trim())))].join(' | ') : ''
-  const personal = magazine ? [...new Set(items.flatMap((item) => (item.details ?? []).filter((row) => !/^occasion$/i.test(row.label) && !/note|age|date|wrapping/i.test(row.label)).map((row) => row.value?.trim()).filter(Boolean)))].join(' , ') : ''
+  const personal = magazine ? [...new Set(items.flatMap((item) => (item.details ?? []).filter((row) => !/^(occasion|size|pages|format)$/i.test(row.label) && !/note|age|date|wrapping/i.test(row.label)).map((row) => row.value?.trim()).filter(Boolean)))].join(' , ') : ''
   const emoji = magazine ? items.map((item) => detailValue(item, /^occasion$/i).match(/^\p{Extended_Pictographic}/u)?.[0] ?? '').find(Boolean) ?? '' : ''
   const personalization = personal ? ` [${emoji ? `${emoji} ` : ''}${personal}]` : ''
   const wrapping = magazine && items.some((item) => item.meta?.wrapping || item.details?.some((row) => /^wrapping$/i.test(row.label) && /^yes/i.test(row.value))) ? ' [WRAPPING]' : ''
