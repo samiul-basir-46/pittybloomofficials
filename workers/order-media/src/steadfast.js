@@ -15,6 +15,11 @@ const DISPATCH_LOCK_TTL_MS = 2 * 60 * 1000
 const COURIER_TIMEOUT_MS = 8000
 const FIRESTORE_TIMEOUT_MS = 2500
 
+const CONSIGNMENT_FIELD_LABELS = {
+  cus_address: 'Delivery address', cus_name: 'Recipient name', cus_phone: 'Recipient phone',
+  cod_amount: 'COD amount', note: 'Note', recipient_address: 'Delivery address', recipient_name: 'Recipient name', recipient_phone: 'Recipient phone',
+}
+
 const textEncoder = new TextEncoder()
 
 function constantTimeEqual(aBytes, bBytes) {
@@ -642,11 +647,19 @@ export async function handleSteadfastWebhook(request, env, ctx, cors = {}) {
     }
     if (!description) description = 'Tracking update received from Steadfast.'
   } else if (notificationType === 'consignment_update') {
+    // Steadfast's real payload here is { changed: [field names], values: { field: newValue } }, not cod_amount /
+    // delivery_charge (those only appear on delivery_status) — so say what actually changed instead of a blank line.
     if (!description) {
-      const parts = []
-      if (payload.cod_amount != null) parts.push(`COD ৳${payload.cod_amount}`)
-      if (payload.delivery_charge != null) parts.push(`courier charge ৳${payload.delivery_charge}`)
-      description = parts.length ? `Parcel updated at Steadfast (${parts.join(', ')}).` : 'Parcel details updated at Steadfast.'
+      const changedFields = Array.isArray(payload.changed) ? payload.changed : []
+      const values = payload.values && typeof payload.values === 'object' ? payload.values : {}
+      const parts = changedFields
+        .map((field) => {
+          const label = CONSIGNMENT_FIELD_LABELS[field] || String(field || '').replace(/^cus_/, '').replace(/_/g, ' ')
+          const value = values[field]
+          return value != null && value !== '' ? `${label} updated to ${String(value).slice(0, 120)}` : `${label} updated`
+        })
+        .filter(Boolean)
+      description = parts.length ? parts.join('; ') + '.' : 'Parcel details updated at Steadfast.'
     }
   } else if (notificationType === 'cancel_request') {
     if (!description) description = 'A cancellation request update was reported by Steadfast.'

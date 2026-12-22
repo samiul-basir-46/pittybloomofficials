@@ -241,6 +241,39 @@ describe('Steadfast Worker webhook, dispatch guard, and status refresh', () => {
     expect(bucket.objects.size).toBeGreaterThanOrEqual(4)
   })
 
+  it("describes a consignment_update webhook from Steadfast's real `changed`/`values` fields, not cod_amount", async () => {
+    const db = createFakeFirestore({
+      'PB-261221-03': {
+        id: 'PB-261221-03',
+        status: 'Shipped',
+        consignmentId: '12345',
+        courierStatus: 'in_review',
+        trackingHistory: [],
+        processedWebhookKeys: [],
+      },
+    })
+    const bucket = createMemoryR2()
+    const env = { FIREBASE_PROJECT_ID: 'test-project', STEADFAST_WEBHOOK_TOKEN: WEBHOOK_TOKEN, MEDIA_BUCKET: bucket }
+    vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+      const res = db.handle(url, opts)
+      if (res) return res
+      throw new Error(`Unexpected fetch: ${url}`)
+    }))
+
+    const req = await signedWebhookRequest({
+      notification_type: 'consignment_update',
+      consignment_id: 12345,
+      invoice: 'PB-261221-03',
+      changed: ['cus_address'],
+      values: { cus_address: 'House 12, Road 5, Mirpur' },
+      updated_at: '2026-12-21 13:20:00',
+    })
+    const res = await handleSteadfastWebhook(req, env, null)
+    expect(res.status).toBe(200)
+    const entry = db.orders.get('PB-261221-03').trackingHistory.at(-1)
+    expect(entry.description).toBe('Delivery address updated to House 12, Road 5, Mirpur.')
+  })
+
   it('prevents duplicate parcel dispatch on the server and records dispatch metadata', async () => {
     const db = createFakeFirestore({
       'PB-261221-02': { id: 'PB-261221-02', status: 'In production', trackingHistory: [] },
