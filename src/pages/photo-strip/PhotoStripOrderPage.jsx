@@ -5,6 +5,7 @@ import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
 import useAsync from '../../shared/hooks/useAsync'
 import useDeliveryCharges from '../../shared/hooks/useDeliveryCharges'
+import useDeliveryPhoneAutofill from '../../shared/hooks/useDeliveryPhoneAutofill'
 import { getProduct, ordersApi } from '../../shared/services/contentService'
 import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
@@ -29,6 +30,7 @@ export default function PhotoStripOrderPage() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { tryAutofill } = useDeliveryPhoneAutofill(user?.uid)
   const { add: addToCart } = useCart()
   const { data: product, loading } = useAsync(() => getProduct('photo-strip'))
   const options = parseOptions(product?.options)
@@ -87,7 +89,24 @@ export default function PhotoStripOrderPage() {
     setStrips((current) => current.filter((item) => item.key !== strip.key))
     refreshPhotos()
   }
-  const setCustomerField = (field) => (event) => { setCustomer((current) => ({ ...current, [field]: event.target.value })); setCustomerErrors((current) => ({ ...current, [field]: '' })) }
+  const setCustomerField = (field) => (event) => {
+    const val = event.target.value
+    setCustomer((current) => ({ ...current, [field]: val }))
+    setCustomerErrors((current) => ({ ...current, [field]: '' }))
+    if (field === 'phone') {
+      tryAutofill(val, (match) => {
+        const fullAddress = [match.address, match.city].filter(Boolean).join(', ')
+        setCustomer((current) => ({
+          ...current,
+          phone: val,
+          name: current.name || match.recipient || match.name || '',
+          instagram: current.instagram || (match.instagram ? `@${match.instagram}` : ''),
+          address: current.address || fullAddress,
+        }))
+        if (match.area) setArea((current) => current || match.area)
+      })
+    }
+  }
   const continueToDelivery = () => {
     const errors = Object.fromEntries(strips.map((strip) => [strip.key, {
       quantity: !Number.isInteger(Number(strip.quantity)) || Number(strip.quantity) < 1 ? 'Enter a quantity of at least 1.' : '',

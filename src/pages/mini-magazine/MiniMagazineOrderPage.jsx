@@ -5,6 +5,7 @@ import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
 import useAsync from '../../shared/hooks/useAsync'
 import useDeliveryCharges from '../../shared/hooks/useDeliveryCharges'
+import useDeliveryPhoneAutofill from '../../shared/hooks/useDeliveryPhoneAutofill'
 import { getMiniMagazine, ordersApi } from '../../shared/services/contentService'
 import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
@@ -27,6 +28,7 @@ export default function MiniMagazineOrderPage() {
   const navigate = useNavigate()
   const { add: addToCart } = useCart()
   const { user } = useAuth()
+  const { tryAutofill } = useDeliveryPhoneAutofill(user?.uid)
   const itemId = params.get('item') || ''
   const { data: item, loading } = useAsync(() => getMiniMagazine(itemId), [itemId])
   const cartMode = params.get('mode') === 'cart'
@@ -59,7 +61,23 @@ export default function MiniMagazineOrderPage() {
     const overLimit = Math.max(0, valid.length - remaining)
     setError(rejected || overLimit ? `${result.added.length} photo${result.added.length === 1 ? '' : 's'} added. ${[rejected ? `${rejected} invalid or over 100 MB` : '', overLimit ? `${overLimit} skipped (limit is ${rule.max} photos)` : ''].filter(Boolean).join(', ')}.` : '')
   }
-  const setField = (field) => (event) => setCustomer((current) => ({ ...current, [field]: event.target.value }))
+  const setField = (field) => (event) => {
+    const val = event.target.value
+    setCustomer((current) => ({ ...current, [field]: val }))
+    if (field === 'phone') {
+      tryAutofill(val, (match) => {
+        const fullAddress = [match.address, match.city].filter(Boolean).join(', ')
+        setCustomer((current) => ({
+          ...current,
+          phone: val,
+          name: current.name || match.recipient || match.name || '',
+          instagram: current.instagram || (match.instagram ? `@${match.instagram}` : ''),
+          address: current.address || fullAddress,
+        }))
+        if (match.area) setDeliveryArea((current) => current || match.area)
+      })
+    }
+  }
 
   const placeOrder = async (event) => {
     event.preventDefault()

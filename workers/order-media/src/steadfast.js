@@ -43,7 +43,12 @@ export async function computeHmacHex(secret, rawBody) {
     false,
     ['sign'],
   )
-  const signature = await crypto.subtle.sign('HMAC', key, textEncoder.encode(String(rawBody)))
+  const data = typeof rawBody === 'string'
+    ? textEncoder.encode(rawBody)
+    : ArrayBuffer.isView(rawBody)
+      ? rawBody
+      : new Uint8Array(rawBody)
+  const signature = await crypto.subtle.sign('HMAC', key, data)
   return toHex(signature)
 }
 
@@ -513,10 +518,11 @@ export async function handleSteadfastWebhook(request, env, ctx, cors = {}) {
     return json({ error: 'Webhook verification token is not configured.' }, 503, cors)
   }
 
-  const rawBody = await request.text()
-  if (rawBody.length > 256 * 1024) {
+  const rawBytes = new Uint8Array(await request.arrayBuffer())
+  if (rawBytes.byteLength > 256 * 1024) {
     return json({ error: 'Payload too large.' }, 413, cors)
   }
+  const rawBody = new TextDecoder().decode(rawBytes)
 
   const hasAuthHeader = Boolean(request.headers.get('Authorization'))
   const hasSignatureHeader = Boolean(request.headers.get('X-Signature'))
@@ -525,16 +531,16 @@ export async function handleSteadfastWebhook(request, env, ctx, cors = {}) {
     hasAuthHeader,
     userAgent: String(request.headers.get('User-Agent') || '').slice(0, 120),
     contentType: String(request.headers.get('Content-Type') || '').slice(0, 100),
-    bodyLength: rawBody.length,
+    bodyLength: rawBytes.byteLength,
   }
 
-  // Strictly verify Steadfast HMAC-SHA256 signature on the raw body bytes.
+  // Strictly verify Steadfast HMAC-SHA256 signature on the exact raw body bytes.
   const givenSignature = String(request.headers.get('X-Signature') || '').trim().toLowerCase().replace(/^sha256=/, '')
   if (!givenSignature) {
     scheduleLog(ctx, env, { outcome: 'unauthorized', error: 'Missing X-Signature header.', ...diag })
     return json({ error: 'Missing X-Signature header.' }, 401, cors)
   }
-  const expectedSignature = await computeHmacHex(secret, rawBody)
+  const expectedSignature = await computeHmacHex(secret, rawBytes)
   if (!constantTimeEqual(textEncoder.encode(givenSignature), textEncoder.encode(expectedSignature))) {
     scheduleLog(ctx, env, { outcome: 'unauthorized', error: 'Invalid X-Signature.', ...diag })
     return json({ error: 'Invalid webhook signature.' }, 401, cors)
@@ -563,16 +569,19 @@ export async function handleSteadfastWebhook(request, env, ctx, cors = {}) {
   }
 
   const notificationType = String(payload.notification_type || 'unknown').trim().toLowerCase().slice(0, 60)
+  const eventId = String(payload.event_id || '').trim().slice(0, 120)
   const invoice = String(payload.invoice || '').trim()
   const consignmentId = payload.consignment_id != null ? String(payload.consignment_id).trim() : ''
-  const trackingCode = String(payload.tracking_code || '').trim()
+  const trackingCode = String(payload.tracking_code || payload.tracking_id || '').trim()
   const rawStatus = payload.status ?? payload.delivery_status ?? ''
   const trackingMessage = String(payload.tracking_message || payload.message || '').trim().slice(0, 300)
   const eventTimestamp = parseSteadfastTimestamp(payload.updated_at) || new Date().toISOString()
   const headerIdempotencyKey = String(request.headers.get('Idempotency-Key') || '').trim().slice(0, 140)
   const idempotencyKey = headerIdempotencyKey
     ? `hdr:${headerIdempotencyKey}`
-    : `body:${(await computeSha256Hex(JSON.stringify({ notificationType, consignmentId, invoice, rawStatus, trackingCode, trackingMessage, updatedAt: payload.updated_at || '' }))).slice(0, 32)}`
+    : eventId
+      ? `evt:${eventId}`
+      : `body:${(await computeSha256Hex(JSON.stringify({ notificationType, consignmentId, invoice, rawStatus, trackingCode, trackingMessage, updatedAt: payload.updated_at || '' }))).slice(0, 32)}`
 
   // Non-order events (account / payout / pickup updates) are acknowledged with 200 OK and logged privately.
   const orderEventTypes = new Set(['delivery_status', 'tracking_update', 'consignment_update', 'cancel_request', 'return_request', 'return_list_accepted'])
@@ -584,6 +593,46 @@ export async function handleSteadfastWebhook(request, env, ctx, cors = {}) {
   const project = String(env.FIREBASE_PROJECT_ID || '')
   if (!project) {
     return json({ error: 'Database is not configured.' }, 503, cors)
+  }
+
+  // `return_list_accepted` can carry an array of returned consignments instead of a single invoice/consignment_id.
+  if (notificationType === 'return_list_accepted' && Array.isArray(payload.consignments) && payload.consignments.length > 0) {
+    const nowIso = new Date().toISOString()
+    const updatedOrderIds = []
+    for (const entry of payload.consignments.slice(0, 25)) {
+      const entryInvoice = String(entry?.invoice || '').trim()
+      const entryCid = entry?.consignment_id != null ? String(entry.consignment_id).trim() : (typeof entry === 'string' || typeof entry === 'number' ? String(entry).trim() : '')
+      if (!entryInvoice && !entryCid) continue
+      const match = await findOrderForWebhook(project, entryInvoice, entryCid).catch(() => null)
+      if (!match) continue
+      const itemKey = `${idempotencyKey}:${match.id}`
+      const existingKeys = Array.isArray(match.data.processedWebhookKeys) ? match.data.processedWebhookKeys : []
+      if (existingKeys.includes(itemKey)) continue
+      const nextHistory = appendTrackingHistory(match.data.trackingHistory, {
+        status: String(match.data.status || 'Shipped'),
+        courierStatus: 'returned',
+        eventType: 'return_list_accepted',
+        timestamp: eventTimestamp,
+        source: 'Webhook',
+        description: `Parcel return confirmed (Return list #${payload.return_list_id || '—'}).`,
+      })
+      await patchOrderFields(project, match.id, {
+        courierStatus: 'returned',
+        courierStatusUpdatedAt: eventTimestamp,
+        lastTrackingSyncAt: nowIso,
+        processedWebhookKeys: appendWebhookKey(existingKeys, itemKey),
+        trackingHistory: nextHistory,
+      }).catch((err) => console.error('Could not update returned order', match.id, err))
+      updatedOrderIds.push(match.id)
+    }
+    scheduleLog(ctx, env, {
+      orderId: updatedOrderIds[0] || '',
+      notificationType,
+      idempotencyKey,
+      outcome: updatedOrderIds.length ? 'updated' : 'order_not_found',
+      payload,
+    })
+    return json({ status: 'success', updatedOrders: updatedOrderIds, notification_type: notificationType }, 200, cors)
   }
 
   let found
@@ -763,4 +812,31 @@ export async function handleSteadfastWebhookLogs(request, env, url, cors) {
     }
   }
   return json({ logs, totalScanned: allObjects.length }, 200, cors)
+}
+
+export async function handleClearSteadfastWebhookLogs(request, env, url, cors) {
+  if (!env?.MEDIA_BUCKET?.list || !env?.MEDIA_BUCKET?.delete) return json({ deleted: 0 }, 200, cors)
+  const targetOutcome = String(url.searchParams.get('outcome') || 'unauthorized').trim().toLowerCase()
+  const allowedOutcomes = new Set(['unauthorized', 'bad_request', 'order_not_found', 'ignored_non_order'])
+  if (!allowedOutcomes.has(targetOutcome)) {
+    return json({ error: 'Only non-synced diagnostic logs can be cleared.' }, 400, cors)
+  }
+  const toDelete = []
+  let cursor
+  let pages = 0
+  do {
+    const listed = await env.MEDIA_BUCKET.list({ prefix: 'steadfast-webhooks/', limit: 500, ...(cursor ? { cursor } : {}) })
+    for (const entry of listed.objects || []) {
+      if (entry.customMetadata?.outcome === targetOutcome) {
+        toDelete.push(entry.key)
+      }
+    }
+    cursor = listed.truncated ? listed.cursor : undefined
+    pages += 1
+  } while (cursor && pages < 5)
+
+  for (let i = 0; i < toDelete.length; i += 100) {
+    await env.MEDIA_BUCKET.delete(toDelete.slice(i, i + 100))
+  }
+  return json({ ok: true, deleted: toDelete.length, outcome: targetOutcome }, 200, cors)
 }

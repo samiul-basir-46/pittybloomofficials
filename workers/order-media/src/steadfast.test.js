@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { decodeFields, encodeFields } from './guestOrders'
 import {
   computeHmacHex,
+  handleClearSteadfastWebhookLogs,
   handleSteadfastDispatch,
   handleSteadfastStatusRefresh,
   handleSteadfastWebhook,
@@ -365,5 +366,86 @@ describe('Steadfast Worker webhook, dispatch guard, and status refresh', () => {
     expect(second.status).toBe(200)
     expect(await second.json()).toMatchObject({ courierStatus: 'hold', changed: false })
     expect(db.orders.get('PB-261221-03').trackingHistory).toHaveLength(1)
+  })
+
+  it('handles consignment_update with changed/values + tracking_id, return_list_accepted arrays, and clears only unauthorized logs', async () => {
+    const db = createFakeFirestore({
+      'PB-261219-G01': {
+        id: 'PB-261219-G01',
+        status: 'Shipped',
+        consignmentId: '336754310',
+        courierStatus: 'pending',
+        trackingHistory: [],
+        processedWebhookKeys: [],
+      },
+    })
+    const bucket = createMemoryR2()
+    bucket.delete = vi.fn(async (keys) => {
+      for (const key of Array.isArray(keys) ? keys : [keys]) bucket.objects.delete(key)
+    })
+    const env = {
+      FIREBASE_PROJECT_ID: 'test-project',
+      STEADFAST_WEBHOOK_TOKEN: WEBHOOK_TOKEN,
+      MEDIA_BUCKET: bucket,
+    }
+    vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
+      const res = db.handle(url, opts)
+      if (res) return res
+      throw new Error(`Unexpected fetch: ${url}`)
+    }))
+
+    // Log one unauthorized event
+    const badRes = await handleSteadfastWebhook(
+      await signedWebhookRequest({ notification_type: 'delivery_status' }, { signature: '' }),
+      env,
+      null,
+    )
+    expect(badRes.status).toBe(401)
+
+    // consignment_update with changed/values/tracking_id/event_id
+    const updRes = await handleSteadfastWebhook(
+      await signedWebhookRequest({
+        notification_type: 'consignment_update',
+        event_id: 'evt-cod-440',
+        consignment_id: 336754310,
+        invoice: 'PB-261219-G01',
+        tracking_id: 'SFR261221TEST',
+        changed: ['cod_amount'],
+        values: { cod_amount: '440' },
+        updated_at: '2026-12-22 11:46:56',
+      }),
+      env,
+      null,
+    )
+    expect(updRes.status).toBe(200)
+    expect(db.orders.get('PB-261219-G01').trackingNumber).toBe('SFR261221TEST')
+    expect(db.orders.get('PB-261219-G01').trackingHistory[0].description).toMatch(/440/)
+
+    // return_list_accepted array updates matching order
+    const retRes = await handleSteadfastWebhook(
+      await signedWebhookRequest({
+        notification_type: 'return_list_accepted',
+        event_id: 'evt-ret-1',
+        return_list_id: 77,
+        consignments: [{ consignment_id: 336754310, invoice: 'PB-261219-G01' }],
+        updated_at: '2026-12-22 12:00:00',
+      }),
+      env,
+      null,
+    )
+    expect(retRes.status).toBe(200)
+    expect(db.orders.get('PB-261219-G01').courierStatus).toBe('returned')
+
+    // Clear only unauthorized logs -> synced logs remain untouched
+    const beforeCount = bucket.objects.size
+    const clearRes = await handleClearSteadfastWebhookLogs(
+      new Request('https://worker.test/steadfast/webhook-logs?outcome=unauthorized', { method: 'DELETE' }),
+      env,
+      new URL('https://worker.test/steadfast/webhook-logs?outcome=unauthorized'),
+      {},
+    )
+    expect(clearRes.status).toBe(200)
+    expect(await clearRes.json()).toMatchObject({ deleted: 1 })
+    expect(bucket.objects.size).toBe(beforeCount - 1)
   })
 })

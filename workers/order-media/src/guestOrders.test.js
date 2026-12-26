@@ -216,7 +216,7 @@ describe('guest multi-product order endpoint', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         submissionKey: key,
-        customer: { name: 'Rina', instagram: 'rina.bd', whatsapp: '01712345678' },
+        customer: { name: 'Rina', instagram: 'rina.bd', whatsapp: '33 7 59 41 95 15' },
         delivery: { recipient: 'Rina', phone: '01712345678', address: 'Road 5', city: 'Chattogram', area: 'outside', date },
         items: [
           { type: 'gift-card', productId: 'gift-1', sizeId: 'a4', from: 'Rina', letter: 'Happy Birthday!', notes: 'Warm tone', photos: [] },

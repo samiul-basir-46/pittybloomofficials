@@ -1,19 +1,19 @@
 export const MANUAL_ORDER_CATALOG_DEFAULTS = {
+  magazines: {
+    id: 'magazines', title: 'Magazine', description: 'A custom magazine made around your story.',
+    enabled: true, order: 1, imageUpdatedAt: 0, maxItems: 20,
+  },
   polaroids: {
     id: 'polaroids', title: 'Polaroids', description: 'Your favourite photos as classic instant prints.',
-    enabled: true, order: 1, imageUpdatedAt: 0, unitPrice: 8, minQuantity: 9, maxItems: 1,
+    enabled: true, order: 2, imageUpdatedAt: 0, unitPrice: 8, minQuantity: 9, maxItems: 1,
   },
   frames: {
     id: 'frames', title: 'Frames', description: 'A favourite memory, ready to display.',
-    enabled: true, order: 2, imageUpdatedAt: 0, maxQuantity: 20, maxItems: 20,
+    enabled: true, order: 3, imageUpdatedAt: 0, maxQuantity: 20, maxItems: 20,
   },
   miniMagazines: {
     id: 'miniMagazines', title: 'Mini Pocket Magazine', description: 'A little story you can carry anywhere.',
-    enabled: true, order: 3, imageUpdatedAt: 0, unitPrice: 150, maxItems: 20, minPhotos: 2, maxPhotos: 8,
-  },
-  magazines: {
-    id: 'magazines', title: 'Magazine', description: 'A custom magazine made around your story.',
-    enabled: true, order: 4, imageUpdatedAt: 0, maxItems: 20,
+    enabled: true, order: 4, imageUpdatedAt: 0, unitPrice: 150, maxItems: 20, minPhotos: 2, maxPhotos: 8,
   },
   songBooks: {
     id: 'songBooks', title: 'Song Book', description: 'A song, your lyrics, and your memories in print.',

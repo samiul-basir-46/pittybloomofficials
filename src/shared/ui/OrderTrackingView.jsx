@@ -24,8 +24,8 @@ const dateTimeText = (value) => {
 }
 
 export const ORDER_STATUS_STYLE = {
-  New: 'bg-[#F3E9CF] text-[#6B531A]',
-  Confirmed: 'bg-[#F3E9CF] text-[#6B531A]',
+  New: 'bg-[#E0EBDD] text-[#2F5230]',
+  Confirmed: 'bg-[#E0EBDD] text-[#2F5230]',
   'In production': 'bg-[#F3E9CF] text-[#6B531A]',
   Shipped: 'bg-[#E1E8EE] text-[#33495C]',
   Delivered: 'bg-[#E0EBDD] text-[#2F5230]',
@@ -33,8 +33,8 @@ export const ORDER_STATUS_STYLE = {
 }
 
 export const ORDER_STATUS_LABEL = {
-  New: 'Order received',
-  Confirmed: 'Confirmed',
+  New: 'Order confirmed',
+  Confirmed: 'Order confirmed',
   'In production': 'Processing',
   Shipped: 'Dispatched',
   Delivered: 'Delivered',
@@ -42,8 +42,7 @@ export const ORDER_STATUS_LABEL = {
 }
 
 const STAGE_ICON = {
-  placed: Check,
-  confirmed: ShieldCheck,
+  confirmed: Check,
   processing: Clock3,
   dispatched: Package,
   in_transit: Truck,

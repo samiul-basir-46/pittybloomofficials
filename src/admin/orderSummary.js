@@ -17,6 +17,53 @@ const songBookText = (item) => {
   return `${item.name}${pages ? ` (${pages}p)` : ''}${item.qty > 1 ? ` x${item.qty}` : ''}`
 }
 
+const isFrameItem = (item) => item?.kind === 'frame' || item?.id === 'frame' || /\bframe\b/i.test(`${item?.name ?? ''} ${item?.optionLabel ?? ''}`)
+
+export const frameSizeOf = (item) => {
+  const explicit = String(item?.meta?.frameSize || '').trim()
+  if (explicit) return explicit
+  const fromDetail = item?.details?.find((row) => /^frame\s*size$/i.test(row.label))?.value?.trim()
+  if (fromDetail) return fromDetail
+  const fromMetaId = String(item?.meta?.frameSizeId || '').trim()
+  if (fromMetaId && !/^[a-z0-9_-]{16,}$/i.test(fromMetaId)) return fromMetaId
+  const rawOption = String(item?.optionLabel || '').trim()
+  if (rawOption) {
+    const beforeDot = rawOption.split(/\s*·\s*/)[0].trim()
+    const beforeDash = beforeDot.split(/\s+-\s+/)[0].trim()
+    const cleaned = beforeDash.replace(/\s*[×x]\s*\d+\s*$/i, '').trim()
+    if (cleaned) return cleaned
+  }
+  const dimMatch = `${item?.name ?? ''} ${item?.note ?? ''}`.match(/\b\d+(?:\.\d+)?\s*[×x]\s*\d+(?:\.\d+)?(?:\s*(?:in(?:ch(?:es)?)?|cm|ft))?\b/i)
+  return dimMatch ? dimMatch[0].trim() : ''
+}
+
+export const formatFrameSummaryPart = (size, qty = 1, fallbackName = 'Frame') => {
+  const count = Math.max(1, Number(qty) || 1)
+  const unit = count === 1 ? '1pc' : `${count}pcs`
+  const cleanSize = String(size || '').trim()
+  if (!cleanSize) {
+    const base = String(fallbackName || 'Frame').trim() || 'Frame'
+    return count > 1 ? `${base} (${unit})` : base
+  }
+  const label = /\bframe\b/i.test(cleanSize) ? cleanSize : `Frame · ${cleanSize}`
+  return `${label} (${unit})`
+}
+
+function frameText(items) {
+  const variants = new Map()
+  for (const item of items) {
+    const size = frameSizeOf(item)
+    const fallbackName = String(item.name || 'Frame').trim() || 'Frame'
+    const key = size ? `size:${size.toLowerCase()}` : `name:${fallbackName.toLowerCase()}`
+    const current = variants.get(key) ?? { size, fallbackName, qty: 0 }
+    current.qty += Number(item.qty) || 1
+    variants.set(key, current)
+  }
+  return [...variants.values()]
+    .map((variant) => formatFrameSummaryPart(variant.size, variant.qty, variant.fallbackName))
+    .join(' + ')
+}
+
 export function productsText(order) {
   const groups = []
   order.items
@@ -29,7 +76,11 @@ export function productsText(order) {
       else groups.push({ key, format, pages, count: item.qty })
     })
   const parts = groups.map((g) => `${g.format}(${g.count}pcs${g.pages ? `, ${g.pages}p` : ''})`)
-  order.items.filter((i) => i.kind !== 'magazine').forEach((i) => parts.push(i.kind === 'song-book' ? songBookText(i) : i.qty > 1 ? `${i.name} x${i.qty}` : i.name))
+  const frameItems = order.items.filter((i) => i.kind !== 'magazine' && isFrameItem(i))
+  if (frameItems.length) parts.push(frameText(frameItems))
+  order.items
+    .filter((i) => i.kind !== 'magazine' && !isFrameItem(i))
+    .forEach((i) => parts.push(i.kind === 'song-book' ? songBookText(i) : i.qty > 1 ? `${i.name} x${i.qty}` : i.name))
   return parts.join(' ,, ') || 'Custom Order'
 }
 
@@ -108,9 +159,12 @@ function orderLine(order, section, items, sectionCount, settings, now) {
   const phone = customer.phone || customer.deliveryPhone || order.customerPhone || 'N/A'
   const instagram = (customer.instagram ?? '').trim().replace(/^@+/, '') || 'no_ig'
   const magazine = section === 'Magazine'
+  const frame = section === 'Frame'
   const products = magazine
     ? magazineText(items)
-    : items.map((item) => item.kind === 'song-book' ? songBookText(item) : `${item.name}${Number(item.qty) > 1 ? ` (${item.qty}pcs)` : ''}`).join(' + ')
+    : frame
+      ? frameText(items)
+      : items.map((item) => item.kind === 'song-book' ? songBookText(item) : `${item.name}${Number(item.qty) > 1 ? ` (${item.qty}pcs)` : ''}`).join(' + ')
   const occasions = magazine ? [...new Set(items.map((item) => detailValue(item, /^occasion$/i)).filter(Boolean).map((value) => titleCase(value.replace(/^[^\p{L}\p{N}]+/u, '').trim())))].join(' | ') : ''
   const personal = magazine ? [...new Set(items.flatMap((item) => (item.details ?? []).filter((row) => !/^(occasion|size|pages|format)$/i.test(row.label) && !/note|age|date|wrapping/i.test(row.label)).map((row) => row.value?.trim()).filter(Boolean)))].join(' , ') : ''
   const emoji = magazine ? items.map((item) => detailValue(item, /^occasion$/i).match(/^\p{Extended_Pictographic}/u)?.[0] ?? '').find(Boolean) ?? '' : ''

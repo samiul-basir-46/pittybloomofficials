@@ -22,8 +22,8 @@ export default function ContactStep({ ctx }) {
             type="tel"
             inputMode="tel"
             autoComplete="tel"
-            placeholder="01XXXXXXXXX"
-            hint="We will message you on this number about your order. A number outside Bangladesh can be written like +14155550123."
+            placeholder="01XXXXXXXXX or +33 7..."
+            hint="We will message you on this number about your order. International WhatsApp numbers from any country are welcome."
             value={c.phone}
             error={errors.contactPhone}
             onChange={set('phone', 'contactPhone')}

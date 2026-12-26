@@ -58,8 +58,14 @@ const PolaroidSettingsPage = lazy(() => import('./admin/PolaroidSettingsPage'))
 const PhotoStripSettingsPage = lazy(() => import('./admin/PhotoStripSettingsPage'))
 const AddOrderPage = lazy(() => import('./admin/AddOrderPage'))
 const StickerSettingsPage = lazy(() => import('./admin/StickerSettingsPage'))
+const MixMagazinePage = lazy(() => import('./pages/mix-magazine/MixMagazinePage'))
 import { AdminAuthProvider } from './admin/AdminAuthContext'
 import { notifyVisitorRoute, startVisitorTracking } from './shared/services/visitorAnalytics'
+
+function CustomOrderRedirect() {
+  const { search } = useLocation()
+  return <Navigate to={`/order-form${search}`} replace />
+}
 
 export default function App() {
   const { pathname } = useLocation()
@@ -70,11 +76,12 @@ export default function App() {
       <ScrollToTop />
       <Suspense fallback={<div className="min-h-screen" />}>
       <Routes>
+        <Route path="mix-magazine" element={<MixMagazinePage />} />
         <Route path="admin/login" element={<AdminAuthProvider><AdminLoginPage /></AdminAuthProvider>} />
         <Route element={<Layout />}>
           <Route index element={<HomePage />} />
           <Route path="order-form" element={<ManualOrderPage />} />
-          <Route path="custom-order" element={<Navigate to="/order-form" replace />} />
+          <Route path="custom-order" element={<CustomOrderRedirect />} />
 
           <Route path="magazines" element={<MagazinesPage />} />
           <Route path="magazines/:id" element={<MagazineDetailPage />} />

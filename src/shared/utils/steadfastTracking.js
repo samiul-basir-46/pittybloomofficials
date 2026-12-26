@@ -1,4 +1,4 @@
-// Shared Steadfast Courier status mapping, URL validation, and verified 7-stage timeline builder.
+// Shared Steadfast Courier status mapping, URL validation, and verified 6-stage timeline builder.
 // Used by both the Cloudflare Worker (webhook/dispatch/status sync) and the React storefront/admin UI.
 
 export const MAX_TRACKING_HISTORY = 60
@@ -301,7 +301,6 @@ export function buildTrackingTimeline(order) {
     return matches.sort((a, b) => a.timestamp.localeCompare(b.timestamp))[0].timestamp
   }
 
-  const confirmedAt = firstTimestamp((e) => e.status === 'Confirmed')
   const processingAt = firstTimestamp((e) => e.status === 'In production')
     || (orderStatus === 'In production' ? parseSteadfastTimestamp(order.statusUpdatedAt) : '')
   const dispatchedAt = parseSteadfastTimestamp(order.dispatchDate)
@@ -324,19 +323,17 @@ export function buildTrackingTimeline(order) {
   const reachedInTransit = reachedOutForDelivery || Boolean(inTransitAt)
   const reachedDispatched = hasDispatch || reachedInTransit
   const reachedProcessing = reachedDispatched || orderStatus === 'In production' || Boolean(processingAt)
-  const reachedConfirmed = reachedProcessing || orderStatus === 'Confirmed' || Boolean(confirmedAt)
 
-  let currentKey = 'placed'
+  // Placing an order immediately confirms it — no separate pending confirmation stage.
+  let currentKey = 'confirmed'
   if (isDelivered) currentKey = 'delivered'
   else if (reachedOutForDelivery) currentKey = 'out_for_delivery'
   else if (reachedInTransit) currentKey = 'in_transit'
   else if (reachedDispatched) currentKey = 'dispatched'
   else if (reachedProcessing) currentKey = 'processing'
-  else if (reachedConfirmed) currentKey = 'confirmed'
 
   const stageSpecs = [
-    { key: 'placed', title: 'Order Placed', done: true, timestamp: parseSteadfastTimestamp(order.createdAt) },
-    { key: 'confirmed', title: 'Order Confirmed', done: reachedConfirmed, timestamp: confirmedAt },
+    { key: 'confirmed', title: 'Order Confirmed', done: true, timestamp: parseSteadfastTimestamp(order.createdAt) },
     { key: 'processing', title: 'Processing', done: reachedProcessing, timestamp: processingAt },
     { key: 'dispatched', title: 'Dispatched', done: reachedDispatched, timestamp: dispatchedAt },
     { key: 'in_transit', title: 'In Transit', done: reachedInTransit, timestamp: inTransitAt },

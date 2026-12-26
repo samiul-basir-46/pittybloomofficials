@@ -18,6 +18,7 @@ import { parseOptions } from '../utils/options'
 import { requiredAdvanceFor } from '../utils/advancePayment'
 import { appendTrackingHistory } from '../utils/steadfastTracking'
 import { MANUAL_ORDER_CATALOG_DEFAULTS } from '../../pages/manual-order/catalog'
+import { extractDeliveryFromOrder, rememberSavedDelivery } from '../utils/customerAutofill'
 import { adminAuth, adminDb, auth, db, firebaseConfigured } from './firebaseClient'
 import { collection as fsCollection, deleteDoc, doc, documentId, getDoc, getDocs, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where } from 'firebase/firestore'
 
@@ -584,6 +585,21 @@ export const ordersApi = !firebaseConfigured ? {
       transaction.set(requestRef, { ownerUid: user.uid, orderId: id })
     })
 
+    const savedDelivery = extractDeliveryFromOrder(placedOrder)
+    if (savedDelivery) {
+      rememberSavedDelivery(savedDelivery)
+      customerProfileApi.save({
+        name: savedDelivery.name,
+        recipient: savedDelivery.recipient,
+        phone: savedDelivery.whatsapp || savedDelivery.deliveryPhone,
+        deliveryPhone: savedDelivery.deliveryPhone,
+        instagram: savedDelivery.instagram,
+        address: savedDelivery.address,
+        city: savedDelivery.city,
+        area: savedDelivery.area,
+      }).catch(() => {})
+    }
+
     return placedOrder
   },
   remove: async (id) => {
@@ -604,10 +620,13 @@ export const customerProfileApi = {
     const record = {
       uid: user.uid,
       name: String(profile.name || '').trim().slice(0, 100),
+      ...(profile.recipient ? { recipient: String(profile.recipient).trim().slice(0, 100) } : {}),
       phone: String(profile.phone || '').trim().slice(0, 40),
+      ...(profile.deliveryPhone ? { deliveryPhone: String(profile.deliveryPhone).trim().slice(0, 40) } : {}),
       instagram: String(profile.instagram || '').trim().replace(/^@/, '').slice(0, 40),
       address: String(profile.address || '').trim().slice(0, 300),
       city: String(profile.city || '').trim().slice(0, 100),
+      ...(profile.area === 'inside' || profile.area === 'outside' ? { area: profile.area } : {}),
       updatedAt: new Date().toISOString(),
     }
     await setDoc(doc(db, 'customerProfiles', user.uid), record, { merge: true })

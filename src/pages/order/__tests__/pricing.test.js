@@ -89,13 +89,15 @@ describe('validation', () => {
     expect(validateContact({ contact: { name: 'A', phone: '01712345678', instagram: '@a', email: 'bad' } }).email).toBeTruthy()
     expect(validateContact({ contact: { name: 'A', phone: '01712345678', instagram: '@a', email: '' } })).toEqual({})
   })
-  it('contact: WhatsApp accepts Bangladesh and international numbers', () => {
+  it('contact: WhatsApp accepts Bangladesh and international numbers from any country', () => {
     const ok = (phone) => validateContact({ contact: { name: 'A', phone, instagram: '@a' } }).contactPhone
     expect(ok('01712345678')).toBeUndefined()
     expect(ok('+8801712345678')).toBeUndefined()
-    expect(ok('+1 415 555 0123')).toBeUndefined()
+    expect(ok('+1 (415) 555-0123')).toBeUndefined()
+    expect(ok('33 7 59 41 95 15')).toBeUndefined()
+    expect(ok('0044 7700 900077')).toBeUndefined()
     expect(ok('12345')).toBeTruthy()
-    expect(ok('01212345678')).toBeTruthy()
+    expect(ok('not-a-phone')).toBeTruthy()
   })
   it('contact: Instagram must be a username, not a link', () => {
     const msg = (instagram) => validateContact({ contact: { name: 'A', phone: '01712345678', instagram } }).instagram

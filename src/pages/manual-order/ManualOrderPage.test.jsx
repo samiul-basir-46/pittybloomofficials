@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import ManualOrderPage from './ManualOrderPage'
 import { getActiveAddons, getFrameDesigns, getProducts } from '../../shared/services/contentService'
+import { rememberSavedDelivery } from '../../shared/utils/customerAutofill'
 
 vi.mock('../../shared/services/contentService', () => ({
   getFrameDesigns: vi.fn(async () => []),
@@ -24,6 +25,7 @@ vi.mock('../../shared/services/contentService', () => ({
   getOrderSettings: async () => ({ insideDhakaCharge: 60, outsideDhakaCharge: 110 }),
 }))
 
+beforeEach(() => { window.localStorage.clear() })
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('guest manual order journey', () => {
@@ -162,11 +164,63 @@ describe('guest manual order journey', () => {
     await user.click(screen.getAllByRole('button', { name: /Continue to your information/i })[0])
     await user.type(screen.getByLabelText(/Your name/), 'Rina')
     await user.type(screen.getByLabelText(/Your Instagram username/i), 'rina.bd')
-    await user.type(screen.getByLabelText(/Your WhatsApp number/i), '01712345678')
+    await user.type(screen.getByLabelText(/Your WhatsApp number/i), '33 7 59 41 95 15')
     await user.click(screen.getAllByRole('button', { name: /Review order/i }).at(-1))
 
     expect(await screen.findByRole('heading', { name: /Review your order/i })).toBeInTheDocument()
     expect(screen.getByText('Sticker Pack')).toBeInTheDocument()
     expect(screen.getByText('Pack of 10')).toBeInTheDocument()
+  })
+
+  it('features Magazine as the hero product with 1-tap quick start to Step 1', async () => {
+    const user = userEvent.setup()
+    render(<MemoryRouter><ManualOrderPage /></MemoryRouter>)
+
+    const hero = await screen.findByRole('region', { name: /Featured product: Magazine/i })
+    expect(within(hero).getByRole('heading', { name: 'Magazine' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /Other gifts/i })).toBeInTheDocument()
+
+    await user.click(within(hero).getByRole('button', { name: /Order Magazine/i }))
+    expect(await screen.findByLabelText(/Size and page count/i)).toBeInTheDocument()
+    expect(screen.getByText('Magazine #1')).toBeInTheDocument()
+  })
+
+  it('auto-opens Magazine details when visited with ?product=magazine and allows going back', async () => {
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/order-form?product=magazine']}><ManualOrderPage /></MemoryRouter>)
+
+    expect(await screen.findByLabelText(/Size and page count/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Back to products/i }))
+
+    const hero = await screen.findByRole('region', { name: /Featured product: Magazine/i })
+    expect(within(hero).getByRole('button', { name: /Customize Magazine/i })).toBeInTheDocument()
+    expect(within(hero).getByRole('button', { name: /^Magazine/ })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('auto-fills saved delivery info on the same device when a returning guest types their phone number', async () => {
+    rememberSavedDelivery({
+      name: 'Mina',
+      recipient: 'Rafi',
+      deliveryPhone: '01812345678',
+      whatsapp: '33 7 59 41 95 15',
+      instagram: 'mina.gifts',
+      address: 'House 4, Road 2',
+      city: 'Dhaka',
+      area: 'inside',
+    })
+    const user = userEvent.setup()
+    render(<MemoryRouter><ManualOrderPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: /Gift Card/i }))
+    await user.click(screen.getByRole('button', { name: /Continue to product details/i }))
+    await user.type(screen.getByLabelText(/Letter/i), 'Happy Birthday!')
+    await user.click(screen.getAllByRole('button', { name: /Continue to delivery/i })[0])
+
+    await user.type(screen.getByLabelText(/Recipient's phone number/i), '018-1234-5678')
+    await waitFor(() => expect(screen.getByLabelText(/Recipient's full name/i)).toHaveValue('Rafi'))
+    expect(screen.getByLabelText(/Full delivery address/i)).toHaveValue('House 4, Road 2')
+    expect(screen.getByLabelText(/City or district/i)).toHaveValue('Dhaka')
+    expect(screen.getByLabelText(/Delivery area/i)).toHaveValue('inside')
+    expect(screen.queryByText(/Delivery details filled/i)).not.toBeInTheDocument()
   })
 })

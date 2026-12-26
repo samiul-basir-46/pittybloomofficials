@@ -5,6 +5,7 @@ import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
 import useAsync from '../../shared/hooks/useAsync'
 import useDeliveryCharges from '../../shared/hooks/useDeliveryCharges'
+import useDeliveryPhoneAutofill from '../../shared/hooks/useDeliveryPhoneAutofill'
 import { getWishCard, ordersApi } from '../../shared/services/contentService'
 import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
@@ -27,6 +28,7 @@ export default function WishCardOrderPage() {
   const navigate = useNavigate()
   const { add: addToCart } = useCart()
   const { user } = useAuth()
+  const { tryAutofill } = useDeliveryPhoneAutofill(user?.uid)
   const { data: card, loading } = useAsync(() => getWishCard(), [])
   const cartMode = params.get('mode') === 'cart'
   const [sizeId, setSizeId] = useState(params.get('size') || '')
@@ -48,7 +50,23 @@ export default function WishCardOrderPage() {
   const size = sizes.find((row) => row.id === sizeId) ?? sizes[0]
   const price = giftCardPrice(card, size.id)
 
-  const setField = (field) => (event) => setCustomer((current) => ({ ...current, [field]: event.target.value }))
+  const setField = (field) => (event) => {
+    const val = event.target.value
+    setCustomer((current) => ({ ...current, [field]: val }))
+    if (field === 'phone') {
+      tryAutofill(val, (match) => {
+        const fullAddress = [match.address, match.city].filter(Boolean).join(', ')
+        setCustomer((current) => ({
+          ...current,
+          phone: val,
+          name: current.name || match.recipient || match.name || '',
+          instagram: current.instagram || (match.instagram ? `@${match.instagram}` : ''),
+          address: current.address || fullAddress,
+        }))
+        if (match.area) setDeliveryArea((current) => current || match.area)
+      })
+    }
+  }
   const addPhoto = (event) => {
     const file = event.target.files?.[0]
     event.target.value = ''

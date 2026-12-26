@@ -1,10 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Eye, Film, Frame, Gift, ImagePlus, Loader2, Music2, Plus, Sparkles, Trash2 } from 'lucide-react'
 import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
 import useAsync from '../../shared/hooks/useAsync'
-import { getActiveAddons, getFrameDesigns, getGiftCards, getWishCards, getManualOrderCatalog, getMiniMagazines, getOrderSettings, getPolaroidProducts, getProducts, getSizes, getSongBooks } from '../../shared/services/contentService'
+import { getActiveAddons, getFrameDesigns, getGiftCards, getWishCards, getManualOrderCatalog, getMiniMagazines, getOrderSettings, getPolaroidProducts, getProducts, getSizes, getSongBooks, ordersApi } from '../../shared/services/contentService'
+import { auth } from '../../shared/services/firebaseClient'
+import { lookupDeliveryByPhone, normalizePhoneKey, rememberSavedDelivery } from '../../shared/utils/customerAutofill'
 import { parseOptions } from '../../shared/utils/options'
 import { formatPrice } from '../../shared/utils/format'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
@@ -13,7 +15,7 @@ import AdvancePaymentChoiceCard from '../../shared/ui/AdvancePaymentChoiceCard'
 import { hasMagazineItem } from '../../shared/utils/orderCategory'
 import { requiredAdvanceFor } from '../../shared/utils/advancePayment'
 import { photoVault } from './photoVault'
-import { deliveryFee, detectOrderImageType, dhakaToday, expeditedSurcharge, minimumDeliveryDate, orderImageType, validBangladeshPhone, validUpload } from '../../shared/utils/manualOrderRules'
+import { deliveryFee, detectOrderImageType, dhakaToday, expeditedSurcharge, minimumDeliveryDate, orderImageType, validBangladeshPhone, validUpload, validWhatsAppPhone } from '../../shared/utils/manualOrderRules'
 import { inputClass } from '../../admin/classes'
 import { MANUAL_ORDER_CATALOG_DEFAULTS, mergeManualOrderCatalog, miniPhotoLimits } from './catalog'
 import MagazineSizePreview from './MagazineSizePreview'
@@ -256,15 +258,70 @@ function ItemHeader({ title, onRemove, removable = true }) {
 
 function priceLabel(value) { return Number.isFinite(value) && value > 0 ? formatPrice(value) : 'Price not set' }
 
+const MagazineHeroCard = memo(function MagazineHeroCard({ title, active, startingPrice, image, formatSummary, onQuickStart, onToggle }) {
+  return <section aria-label="Featured product: Magazine" className={`relative overflow-hidden rounded-2xl border p-3.5 transition-all duration-150 sm:rounded-3xl sm:p-5 ${active ? 'border-brand bg-gradient-to-br from-[#FFFDFD] via-[#FBF4F6] to-[#F5E6EA] shadow-[0_10px_26px_rgba(81,46,48,0.12)] ring-1 ring-brand/15' : 'border-brand/25 bg-gradient-to-br from-white via-cream to-[#F6EAEE] shadow-[0_8px_22px_rgba(81,46,48,0.06)]'}`}>
+    <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 sm:grid-cols-[176px_minmax(0,1fr)] sm:gap-x-5 sm:gap-y-2.5">
+      <div className="relative size-24 overflow-hidden rounded-xl border border-brand/10 bg-cream sm:row-span-2 sm:h-32 sm:w-44 sm:rounded-2xl">
+        {image ? (
+          <img src={image} alt={title} decoding="async" className="size-full object-cover" />
+        ) : (
+          <div className="grid size-full place-items-center bg-gradient-to-br from-[#FAF0F3] to-[#EBD6DC] text-brand">
+            <BookOpen size={26} strokeWidth={1.7} />
+          </div>
+        )}
+        {active && (
+          <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-emerald-600 text-white shadow-sm sm:size-6">
+            <Check size={12} strokeWidth={2.6} />
+          </span>
+        )}
+      </div>
+
+      <div className="min-w-0">
+        <span className="inline-flex items-center gap-1 rounded-full bg-brand px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white">
+          <Sparkles size={10} /> Main product
+        </span>
+        <h2 className="mt-1.5 font-serif text-xl leading-tight text-brand sm:text-3xl">{title}</h2>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink/65 sm:text-sm">
+          <span>From <strong className="text-brand">{Number.isFinite(startingPrice) ? priceLabel(startingPrice) : 'Price not set'}</strong></span>
+          {formatSummary && <span className="text-ink/40">·</span>}
+          {formatSummary && <span>{formatSummary}</span>}
+        </p>
+      </div>
+
+      <div className="col-span-2 flex items-center gap-2 sm:col-span-1">
+        <button
+          type="button"
+          onClick={onQuickStart}
+          className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark active:scale-[0.99] sm:flex-none sm:px-5"
+        >
+          <span>{active ? 'Customize Magazine' : 'Order Magazine'}</span>
+          <ArrowRight size={16} />
+        </button>
+        <button
+          type="button"
+          data-product-id="magazines"
+          aria-pressed={active}
+          aria-label={active ? `${title} selected — tap to remove` : `${title} — select with other gifts`}
+          onClick={onToggle}
+          className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-xl border px-3.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${active ? 'border-brand bg-white text-brand' : 'border-brand/25 bg-white/90 text-brand hover:border-brand hover:bg-white'}`}
+        >
+          {active ? <Check size={14} /> : <Plus size={14} />}
+          <span>{active ? 'Added' : 'Add'}</span>
+        </button>
+      </div>
+    </div>
+  </section>
+})
+
 const ProductChoiceCard = memo(function ProductChoiceCard({ id, title, description, Icon, tint, active, startingPrice, image }) {
-  return <button data-product-id={id} type="button" aria-pressed={active} className={`group relative flex h-auto w-full flex-col items-stretch self-start overflow-hidden rounded-2xl border text-left ${active ? 'border-brand bg-[#FFFAF8]' : 'border-sand bg-white sm:hover:border-brand/35'} transition-[border-color,background-color] duration-150 sm:hover:-translate-y-0.5 sm:hover:shadow-lg`}>
-    <span className="relative block h-28 w-full shrink-0 overflow-hidden bg-cream sm:h-36">
-      {image ? <img src={image} alt="" loading="lazy" decoding="async" fetchpriority="low" className="size-full object-cover sm:transition-transform sm:duration-300 sm:group-hover:scale-[1.03]" /> : <span className={`grid h-full place-items-center ${tint} text-brand`}><Icon size={30} strokeWidth={1.7} /></span>}
-      <span className={`absolute right-2.5 top-2.5 grid size-6 place-items-center rounded-full shadow-sm sm:right-3 sm:top-3 sm:size-7 ${active ? 'bg-brand text-white' : 'border border-sand/80 bg-white/95 text-transparent'}`}><Check size={13} /></span>
+  return <button data-product-id={id} type="button" aria-pressed={active} className={`group relative flex h-auto w-full flex-col items-stretch self-start overflow-hidden rounded-2xl border text-left ${active ? 'border-brand bg-[#FFFAF8] ring-1 ring-brand/15' : 'border-sand bg-white sm:hover:border-brand/35'} transition-[border-color,background-color,box-shadow] duration-150 sm:hover:-translate-y-0.5 sm:hover:shadow-md`}>
+    <span className="relative block h-24 w-full shrink-0 overflow-hidden bg-cream sm:h-36">
+      {image ? <img src={image} alt="" loading="lazy" decoding="async" fetchpriority="low" className="size-full object-cover sm:transition-transform sm:duration-300 sm:group-hover:scale-[1.03]" /> : <span className={`grid h-full place-items-center ${tint} text-brand`}><Icon size={26} strokeWidth={1.7} /></span>}
+      <span className={`absolute right-2 top-2 grid size-6 place-items-center rounded-full shadow-sm sm:right-2.5 sm:top-2.5 sm:size-7 ${active ? 'bg-brand text-white' : 'border border-sand/80 bg-white/95 text-transparent'}`}><Check size={12} /></span>
     </span>
-    <span className="block min-w-0 p-3 sm:p-4"><span className="block min-h-5 line-clamp-1 text-sm font-semibold leading-5 sm:text-base">{title}</span>
+    <span className="block min-w-0 p-2.5 sm:p-3.5"><span className="block line-clamp-1 text-xs font-semibold leading-5 sm:text-sm">{title}</span>
       {description && <span className="mt-1 block min-h-8 line-clamp-2 text-[10px] leading-4 text-ink/55 sm:text-xs">{description}</span>}
-      <span className="mt-1 block text-[10px] leading-4 text-ink/55 sm:text-xs">Starting from <strong className="text-xs text-brand sm:text-sm">{Number.isFinite(startingPrice) ? priceLabel(startingPrice) : 'Price not set'}</strong></span>
+      <span className="mt-0.5 block text-[11px] leading-4 text-ink/55 sm:text-xs">From <strong className="text-xs text-brand sm:text-sm">{Number.isFinite(startingPrice) ? priceLabel(startingPrice) : 'Price not set'}</strong></span>
     </span>
   </button>
 })
@@ -281,6 +338,9 @@ export default function ManualOrderPage() {
   const settingsData = useAsync(getOrderSettings)
   const manualCatalogData = useAsync(getManualOrderCatalog)
   const designsData = useAsync(getFrameDesigns)
+  const signedInUid = auth?.currentUser?.uid || ''
+  const ownOrdersData = useAsync(() => (signedInUid && ordersApi?.mine ? ordersApi.mine(signedInUid).catch(() => []) : Promise.resolve([])), [signedInUid])
+  const ownOrders = ownOrdersData.data ?? []
   const frameDesigns = designsData.data ?? []
   const [previewDesign, setPreviewDesign] = useState(null)
   const [selected, setSelected] = useState({})
@@ -296,6 +356,7 @@ export default function ManualOrderPage() {
   const [catalogAddons, setCatalogAddons] = useState([])
   const [delivery, setDelivery] = useState({ recipient: '', phone: '', address: '', city: '', area: '', date: '' })
   const [customer, setCustomer] = useState({ name: '', instagram: '', whatsapp: '' })
+  const lastAutofilledPhoneRef = useRef('')
   const [step, setStep] = useState(0)
   const [expandedProduct, setExpandedProduct] = useState(null)
   const [magazineSizePreviewOpen, setMagazineSizePreviewOpen] = useState(false)
@@ -305,8 +366,10 @@ export default function ManualOrderPage() {
   const [progress, setProgress] = useState('')
   const [uploadStatus, setUploadStatus] = useState({ completed: 0, total: 0 })
   const [success, setSuccess] = useState(null)
+  const [searchParams] = useSearchParams()
   const requestKey = useRef(newId())
   const uploaded = useRef(new Map())
+  const autoStartedProductRef = useRef(false)
   useEffect(() => { photoVault.clear() }, [])
 
   useEffect(() => {
@@ -363,6 +426,15 @@ export default function ManualOrderPage() {
   const a4Sizes = sizes.filter((size) => size.format === 'A4' && size.price > 0 && size.pages >= 4 && size.pages <= 40 && size.pages % 4 === 0).sort((a, b) => a.pages - b.pages)
   const a5Sizes = sizes.filter((size) => size.format === 'A5' && [4, 8].includes(size.pages) && size.price > 0).sort((a, b) => a.pages - b.pages)
   const magazineOptions = [...a4Sizes, ...a5Sizes]
+  const magazineCard = manualCards.find((card) => card.id === 'magazines') || null
+  const hasMagazineCard = Boolean(magazineCard)
+  const allStep0Cards = [
+    ...manualCards.map((card) => ({ ...card, selectionId: card.id })),
+    ...extraAddonCatalog.map((addon) => ({ id: `addon-${addon.id}`, selectionId: `addon-${addon.id}`, title: addon.name, image: addon.image, icon: ImagePlus, tint: 'bg-[#F3E9EC]' })),
+  ]
+  const otherStep0Cards = magazineCard ? allStep0Cards.filter((card) => card.id !== 'magazines') : allStep0Cards
+  const selectedStep0Cards = allStep0Cards.filter((card) => selected[card.selectionId])
+  const magazineFormatSummary = [a4Sizes.length && 'A4', a5Sizes.length && 'A5'].filter(Boolean).join(' & ')
   const loading = productsData.loading || addonsData.loading || polaroidCatalogData.loading || miniCatalogData.loading || songCatalogData.loading || giftCatalogData.loading || wishCatalogData.loading || sizesData.loading || settingsData.loading || manualCatalogData.loading || designsData.loading
   const loadError = productsData.error || addonsData.error || polaroidCatalogData.error || miniCatalogData.error || songCatalogData.error || giftCatalogData.error || wishCatalogData.error || sizesData.error || settingsData.error || manualCatalogData.error || designsData.error
   const items = [
@@ -429,6 +501,30 @@ export default function ManualOrderPage() {
     } else if (expandedProduct === id) setExpandedProduct(null)
     setSelected((current) => ({ ...current, [id]: !current[id] }))
   }
+  const startMagazineOrder = () => {
+    setErrors((current) => {
+      if (!current.products) return current
+      const { products: _products, ...remaining } = current
+      return remaining
+    })
+    setSelected((current) => (current.magazines ? current : { ...current, magazines: true }))
+    setMagazines((current) => (current.length ? current : [makeItem('magazine')]))
+    setExpandedProduct('magazines')
+    setStep(1)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  useEffect(() => {
+    if (loading || loadError || autoStartedProductRef.current) return
+    const requested = (searchParams.get('product') || '').trim().toLowerCase()
+    if (!requested) return
+    if ((requested === 'magazine' || requested === 'magazines') && hasMagazineCard) {
+      autoStartedProductRef.current = true
+      setSelected((current) => (current.magazines ? current : { ...current, magazines: true }))
+      setMagazines((current) => (current.length ? current : [makeItem('magazine')]))
+      setExpandedProduct('magazines')
+      setStep(1)
+    }
+  }, [loading, loadError, searchParams, hasMagazineCard])
   useEffect(() => {
     if (step !== 1 || !expandedProduct || window.innerWidth >= 640) return
     const panel = document.getElementById(`config-${expandedProduct}`)
@@ -565,7 +661,7 @@ export default function ManualOrderPage() {
     const next = {}
     if (!customer.name.trim()) next.name = 'Enter your name.'
     if (!customer.instagram.trim() || !/^[A-Za-z0-9._]{1,30}$/.test(customer.instagram.replace(/^@/, '').trim())) next.instagram = 'Enter your Instagram username only.'
-    if (!validBangladeshPhone(customer.whatsapp)) next.whatsapp = 'Enter a valid Bangladesh WhatsApp number.'
+    if (!validWhatsAppPhone(customer.whatsapp)) next.whatsapp = 'Enter a valid WhatsApp number (Bangladesh or international).'
     return next
   }
   const advance = () => {
@@ -666,6 +762,50 @@ export default function ManualOrderPage() {
     return rows.map(({ type, item }) => ({ ...item, type, files: filePayload(item.photos), referenceFile: filePayload(item.reference ? [item.reference] : [])[0] ?? null }))
   }
 
+  const applySavedGuestDelivery = (match, { overwrite = false } = {}) => {
+    if (!match) return
+    setDelivery((current) => ({
+      ...current,
+      recipient: overwrite ? (match.recipient || match.name || current.recipient) : (current.recipient || match.recipient || match.name || ''),
+      phone: overwrite ? (match.deliveryPhone || current.phone) : (current.phone || match.deliveryPhone || ''),
+      address: overwrite ? (match.address || current.address) : (current.address || match.address || ''),
+      city: overwrite ? (match.city || current.city) : (current.city || match.city || ''),
+      area: overwrite ? (match.area || current.area) : (current.area || match.area || ''),
+      date: current.area && match.area && current.area !== match.area && overwrite ? '' : current.date,
+    }))
+    setCustomer((current) => ({
+      ...current,
+      name: current.name || match.name || match.recipient || '',
+      instagram: current.instagram || match.instagram || '',
+      whatsapp: current.whatsapp || match.whatsapp || match.deliveryPhone || '',
+    }))
+  }
+
+  const handleDeliveryPhoneChange = (value) => {
+    setDelivery((current) => ({ ...current, phone: value }))
+    const key = normalizePhoneKey(value)
+    if (key.length < 10) return
+    if (lastAutofilledPhoneRef.current === key) return
+    const match = lookupDeliveryByPhone(value, ownOrders)
+    if (!match) return
+    lastAutofilledPhoneRef.current = key
+    applySavedGuestDelivery(match, { overwrite: false })
+  }
+
+  const handleCustomerWhatsappChange = (value) => {
+    setCustomer((current) => ({ ...current, whatsapp: value }))
+    const key = normalizePhoneKey(value)
+    if (key.length < 10) return
+    const match = lookupDeliveryByPhone(value, ownOrders)
+    if (!match) return
+    setCustomer((current) => ({
+      ...current,
+      whatsapp: value,
+      name: current.name || match.name || match.recipient || '',
+      instagram: current.instagram || match.instagram || '',
+    }))
+  }
+
   const submittingRef = useRef(false)
   const submitOrder = async () => {
     if (submittingRef.current) return
@@ -700,6 +840,16 @@ export default function ManualOrderPage() {
       })
       const result = await response.json().catch(() => null)
       if (!response.ok) throw new Error(result?.error || 'We could not place your order. Please try again.')
+      rememberSavedDelivery({
+        name: customer.name.trim(),
+        recipient: delivery.recipient.trim(),
+        deliveryPhone: delivery.phone.trim(),
+        whatsapp: customer.whatsapp.trim(),
+        instagram: customer.instagram.trim().replace(/^@+/, ''),
+        address: delivery.address.trim(),
+        city: delivery.city.trim(),
+        area: delivery.area,
+      })
       setSuccess(result.order)
       photoVault.clear()
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -762,30 +912,77 @@ export default function ManualOrderPage() {
 
   return <>
     {previewDesign && <div role="dialog" aria-modal="true" aria-label={previewDesign.name || 'Frame design'} className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onClick={() => setPreviewDesign(null)}><figure className="w-full max-w-lg" onClick={(event) => event.stopPropagation()}><img src={previewDesign.image} alt={previewDesign.name || 'Frame design'} className="max-h-[80vh] w-full rounded-2xl bg-white object-contain" />{previewDesign.name && <figcaption className="mt-2 text-center text-sm font-medium text-white">{previewDesign.name}</figcaption>}<button type="button" onClick={() => setPreviewDesign(null)} className="mt-3 block w-full rounded-xl bg-white py-2.5 text-sm font-semibold">Close</button></figure></div>}
-  <Container className="pb-36 pt-4 sm:pb-16 sm:pt-10">
+  <Container className="pb-28 pt-3 sm:pb-16 sm:pt-8">
     <div className="mx-auto max-w-6xl">
-      <div className="mb-5 text-center sm:mb-8">
-        <Link to="/" className="mb-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-brand transition hover:bg-cream sm:mb-3 sm:py-2 sm:text-sm"><ArrowLeft size={15} /> Visit homepage</Link>
-        <p className="text-xs font-semibold uppercase tracking-[.2em] text-brand">Personalised gifts, made for you</p>
-        <h1 className="mt-1.5 font-serif text-3xl sm:mt-2 sm:text-5xl">Order Form</h1>
-        <p className="mx-auto mt-2 max-w-2xl text-xs leading-5 text-ink/60 sm:mt-3 sm:text-sm sm:leading-6">Choose a few favourites, personalise each one, and send your order without creating an account.</p>
+      <div className="mb-3.5 text-center sm:mb-6">
+        <Link to="/" className="mb-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-brand/80 transition hover:bg-cream hover:text-brand"><ArrowLeft size={14} /> Home</Link>
+        <h1 className="font-serif text-2xl sm:text-4xl">Order Form</h1>
       </div>
-        <div className="mb-5 grid grid-cols-5 gap-1 rounded-xl border border-sand bg-white p-1 sm:mb-8 sm:gap-2 sm:rounded-2xl sm:p-2">
-        {['Choose products', 'Product details', 'Delivery details', 'Your information', 'Review order'].map((label, index) => <button key={label} type="button" aria-current={step === index ? 'step' : undefined} disabled={index > step} onClick={() => { if (index < step) { setErrors({}); setStep(index); window.scrollTo({ top: 0, behavior: 'smooth' }) } }} className={`flex flex-col items-center justify-center gap-1 rounded-lg px-0.5 py-2 text-center text-[10px] font-semibold sm:flex-row sm:gap-2 sm:rounded-xl sm:px-2 sm:py-3 sm:text-sm ${step === index ? 'bg-brand text-white' : step > index ? 'bg-[#F2EDE4] text-brand hover:bg-[#E9E0D3]' : 'cursor-not-allowed text-ink/45'}`}><span className="grid size-5 shrink-0 place-items-center rounded-full border border-current text-[9px] sm:size-6 sm:text-[10px]">{step > index ? <Check size={12} /> : index + 1}</span><span className="sm:hidden">{['Products', 'Details', 'Delivery', 'Your info', 'Review'][index]}</span><span className="hidden sm:inline">{label}</span></button>)}
+        <div className="mb-4 grid grid-cols-5 gap-1 rounded-xl border border-sand bg-white p-1 sm:mb-7 sm:gap-2 sm:rounded-2xl sm:p-2">
+        {['Choose products', 'Product details', 'Delivery details', 'Your information', 'Review order'].map((label, index) => <button key={label} type="button" aria-current={step === index ? 'step' : undefined} disabled={index > step} onClick={() => { if (index < step) { setErrors({}); setStep(index); window.scrollTo({ top: 0, behavior: 'smooth' }) } }} className={`flex flex-col items-center justify-center gap-1 rounded-lg px-0.5 py-1.5 text-center text-[10px] font-semibold sm:flex-row sm:gap-2 sm:rounded-xl sm:px-2 sm:py-3 sm:text-sm ${step === index ? 'bg-brand text-white' : step > index ? 'bg-[#F2EDE4] text-brand hover:bg-[#E9E0D3]' : 'cursor-not-allowed text-ink/45'}`}><span className="grid size-5 shrink-0 place-items-center rounded-full border border-current text-[9px] sm:size-6 sm:text-[10px]">{step > index ? <Check size={12} /> : index + 1}</span><span className="sm:hidden">{['Products', 'Details', 'Delivery', 'Your info', 'Review'][index]}</span><span className="hidden sm:inline">{label}</span></button>)}
       </div>
 
-      {step === 0 && <div className="space-y-7">
-        <SectionCard title="Pick your products" subtitle="Select one or more gift types. You can add multiple sizes and personalised items to the same order.">
-          <div className="grid grid-cols-2 items-start gap-2 sm:grid-cols-2 sm:gap-3 xl:grid-cols-5" onClick={(event) => {
-            const card = event.target.closest('[data-product-id]')
-            if (card) toggleProduct(card.dataset.productId)
-          }}>
-            {[...manualCards.map((card) => ({ ...card, selectionId: card.id })), ...extraAddonCatalog.map((addon) => ({ id: `addon-${addon.id}`, selectionId: `addon-${addon.id}`, title: addon.name, image: addon.image, icon: ImagePlus, tint: 'bg-[#F3E9EC]' }))].map(({ id, selectionId, title, icon: Icon, tint, ...card }) => <ProductChoiceCard key={id} id={selectionId} title={title} description="" Icon={Icon} tint={tint} active={Boolean(selected[selectionId])} startingPrice={cardStartingPrice(selectionId)} image={card.image || cardImageUrl({ id, ...card })} />)}
+      {step === 0 && <div className="space-y-4 sm:space-y-6">
+        {magazineCard && (
+          <MagazineHeroCard
+            title={magazineCard.title}
+            active={Boolean(selected.magazines)}
+            startingPrice={cardStartingPrice('magazines')}
+            image={magazineCard.image || cardImageUrl(magazineCard)}
+            formatSummary={magazineFormatSummary}
+            onQuickStart={startMagazineOrder}
+            onToggle={() => toggleProduct('magazines')}
+          />
+        )}
+
+        {otherStep0Cards.length > 0 && (
+          <section className="rounded-2xl border border-sand bg-white p-3.5 shadow-sm sm:p-6">
+            <div className="mb-3 flex items-center justify-between gap-2 sm:mb-4">
+              <h2 className="font-serif text-lg text-brand sm:text-2xl">{magazineCard ? 'Other gifts' : 'Pick your products'}</h2>
+              {selectedStep0Cards.length > 0 && (
+                <span className="rounded-full bg-cream px-2.5 py-0.5 text-[11px] font-semibold text-brand ring-1 ring-brand/15">{selectedStep0Cards.length} selected</span>
+              )}
+            </div>
+            <div className="grid grid-cols-2 items-start gap-2.5 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4" onClick={(event) => {
+              const card = event.target.closest('[data-product-id]')
+              if (card) toggleProduct(card.dataset.productId)
+            }}>
+              {otherStep0Cards.map(({ id, selectionId, title, icon: Icon, tint, ...card }) => (
+                <ProductChoiceCard
+                  key={id}
+                  id={selectionId}
+                  title={title}
+                  description=""
+                  Icon={Icon}
+                  tint={tint}
+                  active={Boolean(selected[selectionId])}
+                  startingPrice={cardStartingPrice(selectionId)}
+                  image={card.image || cardImageUrl({ id, ...card })}
+                />
+              ))}
+            </div>
+            {errors.products && <p className="mt-3 text-xs text-red-700 sm:text-sm">{errors.products}</p>}
+          </section>
+        )}
+
+        {!otherStep0Cards.length && errors.products && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{errors.products}</p>}
+
+        <div className="hidden items-center justify-between gap-4 rounded-2xl border border-sand bg-white px-5 py-3.5 shadow-sm sm:flex">
+          <div className="min-w-0">
+            {selectedStep0Cards.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedStep0Cards.map((card) => (
+                  <span key={card.selectionId} className="inline-flex items-center gap-1 rounded-full bg-cream px-2.5 py-1 text-xs font-semibold text-brand ring-1 ring-brand/15">
+                    <Check size={12} /> {card.title}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <span className="text-xs text-ink/55">Select one or more items</span>
+            )}
           </div>
-          {errors.products && <p className="mt-3 text-sm text-red-700">{errors.products}</p>}
-        </SectionCard>
-
-        <div className="hidden justify-end sm:flex"><Button onClick={advance} className="min-h-12 gap-2 px-6">Continue to product details <ArrowRight size={17} /></Button></div>
+          <Button onClick={advance} className="min-h-11 shrink-0 gap-2 px-6">Continue to product details <ArrowRight size={17} /></Button>
+        </div>
       </div>}
 
       {step === 1 && <div className="space-y-7">
@@ -955,6 +1152,12 @@ export default function ManualOrderPage() {
           <button type="button" disabled={!canAddItems('wishCards', wishCards.length)} onClick={() => setWishCards((list) => [...list, newWishCard(wishProducts[0])])} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand/25 px-4 text-sm font-semibold text-brand hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} /> {canAddItems('wishCards', wishCards.length) ? 'Add another Wish Card' : 'Wish Card item limit reached'}</button>
         </ProductSectionCard>}
         {(errors.framesEmpty || errors.miniEmpty || errors.magazinesEmpty || errors.songBooksEmpty || errors.giftEmpty || errors.wishEmpty || errors.photoStripEmpty) && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{errors.framesEmpty || errors.miniEmpty || errors.magazinesEmpty || errors.songBooksEmpty || errors.giftEmpty || errors.wishEmpty || errors.photoStripEmpty}</p>}
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-brand/25 bg-cream/70 px-3.5 py-2.5 text-xs sm:text-sm">
+          <span className="text-ink/70">Need more gifts?</span>
+          <button type="button" onClick={goBack} className="inline-flex items-center gap-1 font-semibold text-brand hover:underline">
+            <Plus size={14} /> Add product
+          </button>
+        </div>
         <div className="flex items-center justify-between gap-4 rounded-2xl bg-brand px-5 py-4 text-white"><span className="text-sm text-white/75">Current product subtotal</span><strong className="text-xl">{formatPrice(productSubtotal)}</strong></div>
         <div className="hidden justify-between gap-4 sm:flex"><Button variant="outline" onClick={goBack} className="min-h-12 gap-2"><ArrowLeft size={17} /> Back to products</Button><Button onClick={advance} className="min-h-12 gap-2 px-6">Continue to delivery <ArrowRight size={17} /></Button></div>
       </div>}
@@ -963,8 +1166,8 @@ export default function ManualOrderPage() {
         <div className="space-y-6">
           <SectionCard title="Delivery information" subtitle="Tell us where this order should arrive. We use Bangladesh time to calculate the earliest available date.">
             <div className="grid gap-4 sm:grid-cols-2">
+              {field("Recipient's phone number", delivery.phone, handleDeliveryPhoneChange, { type: 'tel', required: true, placeholder: '01XXXXXXXXX', error: errors.deliveryPhone })}
               {field("Recipient's full name", delivery.recipient, (value) => setDelivery({ ...delivery, recipient: value }), { required: true, error: errors.recipient })}
-              {field("Recipient's phone number", delivery.phone, (value) => setDelivery({ ...delivery, phone: value }), { type: 'tel', required: true, placeholder: '01XXXXXXXXX', error: errors.deliveryPhone })}
               <label className="block sm:col-span-2"><span className="mb-1.5 block text-sm font-medium">Full delivery address <span className="text-brand">*</span></span><textarea rows="3" value={delivery.address} onChange={(event) => setDelivery({ ...delivery, address: event.target.value })} className={inputClass} placeholder="House, road, area, landmark" />{errors.address && <span className="mt-1 block text-xs text-red-700">{errors.address}</span>}</label>
               {field('City or district', delivery.city, (value) => setDelivery({ ...delivery, city: value }), { required: true, error: errors.city })}
               <label className="block"><span className="mb-1.5 block text-sm font-medium">Delivery area <span className="text-brand">*</span></span><select value={delivery.area} onChange={(event) => setDelivery({ ...delivery, area: event.target.value, date: '' })} className={inputClass}><option value="">Choose area</option><option value="inside">Inside Dhaka · {formatPrice(deliveryFee('inside', deliverySettings))} delivery</option><option value="outside">Outside Dhaka · {formatPrice(deliveryFee('outside', deliverySettings))} delivery</option></select>{errors.area && <span className="mt-1 block text-xs text-red-700">{errors.area}</span>}</label>
@@ -988,7 +1191,7 @@ export default function ManualOrderPage() {
           <div className="grid gap-4 sm:grid-cols-2">
             {field('Your name', customer.name, (value) => setCustomer({ ...customer, name: value }), { required: true, error: errors.name })}
             {field('Your Instagram username', customer.instagram, (value) => setCustomer({ ...customer, instagram: value }), { required: true, placeholder: '@username or username', error: errors.instagram })}
-            {field('Your WhatsApp number', customer.whatsapp, (value) => setCustomer({ ...customer, whatsapp: value }), { type: 'tel', required: true, placeholder: '01XXXXXXXXX', error: errors.whatsapp })}
+            {field('Your WhatsApp number', customer.whatsapp, handleCustomerWhatsappChange, { type: 'tel', required: true, placeholder: '01XXXXXXXXX or +33 7...', error: errors.whatsapp })}
           </div>
         </SectionCard>
         <div className="hidden justify-between gap-4 sm:flex"><Button variant="outline" onClick={goBack} className="min-h-12 gap-2"><ArrowLeft size={17} /> Back</Button><Button onClick={advance} className="min-h-12 gap-2 px-6">Review order <ArrowRight size={17} /></Button></div>
@@ -1020,13 +1223,33 @@ export default function ManualOrderPage() {
         <div className="hidden flex-col-reverse justify-between gap-3 sm:flex sm:flex-row"><Button variant="outline" onClick={goBack} disabled={submitting} className="min-h-12 gap-2"><ArrowLeft size={17} /> Back and edit</Button><Button onClick={submitOrder} disabled={submitting} className="min-h-12 gap-2 px-6">{submitting ? 'Sending order…' : 'Place order'} <Sparkles size={17} /></Button></div>
       </div>}
     </div>
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-white/95 px-4 pb-[calc(env(safe-area-inset-bottom)+.75rem)] pt-3 shadow-[0_-8px_24px_rgba(52,43,41,.08)] sm:hidden">
+    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-white/95 px-4 pb-[calc(env(safe-area-inset-bottom)+.65rem)] pt-2.5 shadow-[0_-8px_24px_rgba(52,43,41,.08)] sm:hidden">
       <div className="mx-auto max-w-6xl">
-        <div className="mb-2 flex items-center justify-between gap-3"><span className="text-xs text-ink/60">{step < 2 ? 'Product subtotal' : step === 4 ? 'Grand total' : 'Estimated total'}</span><strong className="text-sm text-brand">{formatPrice(step < 2 ? productSubtotal : total)}</strong></div>
-        <div className="flex gap-2">
-          {step > 0 && <Button variant="outline" onClick={goBack} disabled={submitting} aria-label="Go back" className="min-h-11 shrink-0 gap-1.5 px-3"><ArrowLeft size={16} /><span>Back</span></Button>}
-          <Button onClick={step === 4 ? submitOrder : advance} disabled={submitting} className="min-h-11 flex-1 gap-2 text-xs leading-tight sm:text-base">{step === 0 ? 'Choose product details' : step === 1 ? 'Continue to delivery' : step === 2 ? 'Continue to your information' : step === 3 ? 'Review order' : submitting ? 'Sending order…' : 'Place order'}{step === 4 ? <Sparkles size={16} /> : <ArrowRight size={16} />}</Button>
-        </div>
+        {step === 0 ? (
+          <>
+            {selectedStep0Cards.length > 0 && (
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <span className="text-xs font-medium text-ink/65">{selectedStep0Cards.length} selected</span>
+                <span className="max-w-[65%] truncate text-xs font-semibold text-brand">{selectedStep0Cards.map((card) => card.title).join(', ')}</span>
+              </div>
+            )}
+            <div className="flex gap-2">
+              {selectedStep0Cards.length === 0 && magazineCard ? (
+                <Button onClick={startMagazineOrder} disabled={submitting} className="min-h-11 flex-1 gap-2 text-sm">Start Magazine Order <ArrowRight size={16} /></Button>
+              ) : (
+                <Button onClick={advance} disabled={submitting} className="min-h-11 flex-1 gap-2 text-sm">{selectedStep0Cards.length > 0 ? `Continue (${selectedStep0Cards.length})` : 'Continue'} <ArrowRight size={16} /></Button>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="mb-2 flex items-center justify-between gap-3"><span className="text-xs text-ink/60">{step < 2 ? 'Product subtotal' : step === 4 ? 'Grand total' : 'Estimated total'}</span><strong className="text-sm text-brand">{formatPrice(step < 2 ? productSubtotal : total)}</strong></div>
+            <div className="flex gap-2">
+              <Button variant="outline" onClick={goBack} disabled={submitting} aria-label="Go back" className="min-h-11 shrink-0 gap-1.5 px-3"><ArrowLeft size={16} /><span>Back</span></Button>
+              <Button onClick={step === 4 ? submitOrder : advance} disabled={submitting} className="min-h-11 flex-1 gap-2 text-xs leading-tight sm:text-base">{step === 1 ? 'Continue to delivery' : step === 2 ? 'Continue to your information' : step === 3 ? 'Review order' : submitting ? 'Sending order…' : 'Place order'}{step === 4 ? <Sparkles size={16} /> : <ArrowRight size={16} />}</Button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   </Container>

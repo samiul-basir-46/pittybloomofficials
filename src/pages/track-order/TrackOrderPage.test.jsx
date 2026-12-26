@@ -52,7 +52,7 @@ describe('TrackOrderPage', () => {
 
     expect(await screen.findByRole('heading', { name: /Order #PB-261210-G01/i })).toBeInTheDocument()
     const timeline = within(screen.getByRole('list', { name: /order tracking timeline/i }))
-    expect(timeline.getByText('Order Placed')).toBeInTheDocument()
+    expect(timeline.queryByText('Order Placed')).not.toBeInTheDocument()
     expect(timeline.getByText('Order Confirmed')).toBeInTheDocument()
     expect(timeline.getByText('Processing')).toBeInTheDocument()
     expect(timeline.getByText('Dispatched')).toBeInTheDocument()

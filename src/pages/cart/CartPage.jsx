@@ -20,6 +20,7 @@ import AdvancePaymentChoiceCard from '../../shared/ui/AdvancePaymentChoiceCard'
 import { hasMagazineItem } from '../../shared/utils/orderCategory'
 import { formatPrice } from '../../shared/utils/format'
 import { deliveryFee } from '../../shared/utils/manualOrderRules'
+import { lookupDeliveryByPhone, normalizePhoneKey } from '../../shared/utils/customerAutofill'
 import { inputClass } from '../../admin/classes'
 import { useAuth } from '../../shared/context/AuthContext'
 import { firebaseConfigured } from '../../shared/services/firebaseClient'
@@ -200,6 +201,9 @@ export default function CartPage() {
   const magazines = useAsync(getMagazines)
   const songBooks = useAsync(getSongBooks)
   const profile = useAsync(() => customerProfileApi.get(user?.uid), [user?.uid])
+  const ownOrdersQuery = useAsync(() => (user?.uid && ordersApi?.mine ? ordersApi.mine(user.uid).catch(() => []) : Promise.resolve([])), [user?.uid])
+  const ownOrders = ownOrdersQuery.data ?? []
+  const lastAutofillPhoneRef = useRef('')
   const draftList = drafts.data ?? []
   const removeDraft = async (d) => {
     if (!window.confirm('Delete this saved order? What you filled in will be lost.')) return
@@ -227,16 +231,40 @@ export default function CartPage() {
     if (profile.loading) return
     setCustomer((current) => ({
       ...current,
-      name: current.name || profile.data?.name || user?.displayName || '',
-      phone: current.phone || profile.data?.phone || '',
+      name: current.name || profile.data?.recipient || profile.data?.name || user?.displayName || '',
+      phone: current.phone || profile.data?.deliveryPhone || profile.data?.phone || '',
       instagram: current.instagram || profile.data?.instagram || '',
       address: current.address || [profile.data?.address, profile.data?.city].filter(Boolean).join(', '),
     }))
+    if (profile.data?.area === 'inside' || profile.data?.area === 'outside') {
+      setDeliveryArea((current) => current || profile.data.area)
+    }
   }, [profile.loading, profile.data, user?.displayName])
   useEffect(() => {
     if (search.get('checkout') === '1' && !hasIncompleteMagazine) setCheckoutOpen(true)
   }, [search, hasIncompleteMagazine])
-  const set = (key) => (e) => setCustomer((current) => ({ ...current, [key]: e.target.value }))
+  const set = (key) => (e) => {
+    const val = e.target.value
+    setCustomer((current) => ({ ...current, [key]: val }))
+    if (key === 'phone') {
+      const phoneKey = normalizePhoneKey(val)
+      if (phoneKey.length >= 10 && lastAutofillPhoneRef.current !== phoneKey) {
+        const match = lookupDeliveryByPhone(val, ownOrders)
+        if (match) {
+          lastAutofillPhoneRef.current = phoneKey
+          const fullAddress = [match.address, match.city].filter(Boolean).join(', ')
+          setCustomer((current) => ({
+            ...current,
+            phone: val,
+            name: current.name || match.recipient || match.name || '',
+            instagram: current.instagram || (match.instagram ? `@${match.instagram}` : ''),
+            address: current.address || fullAddress,
+          }))
+          if (match.area) setDeliveryArea((current) => current || match.area)
+        }
+      }
+    }
+  }
   const savedLocation = savedOrderCheckout?.deliveryInfo?.location || ''
   const needsDeliveryArea = items.length > 0 && !savedLocation
   const deliveryCharge = Number(savedOrderCheckout?.deliveryCharge) || 0
@@ -372,8 +400,8 @@ export default function CartPage() {
 
               {checkoutOpen ? <div className="space-y-3 border-t border-sand pt-5">
                 <p className="font-semibold">Delivery information</p>
-                <input className={inputClass} placeholder="Recipient name" required value={customer.name} onChange={set('name')} />
                 <input className={inputClass} type="tel" placeholder="Delivery phone number" required value={customer.phone} onChange={set('phone')} />
+                <input className={inputClass} placeholder="Recipient name" required value={customer.name} onChange={set('name')} />
                 <input className={inputClass} placeholder="Instagram username (e.g. @yourname)" aria-label="Instagram username" autoComplete="off" autoCapitalize="none" required value={customer.instagram} onChange={set('instagram')} />
                 <textarea className={inputClass} rows={3} placeholder="Delivery address" required value={customer.address} onChange={set('address')} />
                 {needsDeliveryArea && <label className="block text-sm font-medium">Delivery area <span className="text-red-600">*</span><span className="relative mt-1 block"><select aria-label="Delivery area" required value={deliveryArea} onChange={(event) => { setDeliveryArea(event.target.value); setSubmitError('') }} className={`${inputClass} appearance-none pr-10`}><option value="">Select delivery area</option><option value="inside">Inside Dhaka — {formatPrice(deliveryFee('inside', deliverySettings))}</option><option value="outside">Outside Dhaka — {formatPrice(deliveryFee('outside', deliverySettings))}</option></select><ChevronDown aria-hidden="true" size={17} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#6B665C]" /></span></label>}

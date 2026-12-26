@@ -68,7 +68,7 @@ function reconcile(draft, { sizes, formats, addons, products, settings }) {
   return { ...draft, picks, contact: { ...emptyContact, ...draft.contact }, addons: selectedAddons, addonDetails }
 }
 
-function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed, occasions, settings, resumeDraft, customerProfile, customerEmail, cartMode }) {
+function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed, occasions, settings, resumeDraft, customerProfile, customerEmail, cartMode, ownOrders }) {
   const navigate = useNavigate()
   const { items: cartItems, add: addToCart, put: putCartItem, replace: replaceCartItem, remove: removeCartItem } = useCart()
   const [params, setParams] = useSearchParams()
@@ -108,10 +108,11 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
       },
       delivery: {
         ...existing.delivery,
-        recipient: existing.delivery.recipient || customerProfile.name || '',
-        phone: existing.delivery.phone || customerProfile.phone || '',
+        recipient: existing.delivery.recipient || customerProfile.recipient || customerProfile.name || '',
+        phone: existing.delivery.phone || customerProfile.deliveryPhone || customerProfile.phone || '',
         address: existing.delivery.address || customerProfile.address || '',
         city: existing.delivery.city || customerProfile.city || '',
+        location: existing.delivery.location || customerProfile.area || '',
       },
     }
   })
@@ -440,7 +441,7 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
 
   if (!photosReady) return <p className="py-32 text-center text-ink/60">Restoring your saved photos…</p>
 
-  const ctx = { magazine, sizes, addons, products, frameDesigns, chosenAddons, addonsFailed, occasions, settings, formats, copies, draft, update, errors, clear, totals, now, goTo, editFromReview, submitError, cartMode }
+  const ctx = { magazine, sizes, addons, products, frameDesigns, chosenAddons, addonsFailed, occasions, settings, formats, copies, draft, update, errors, clear, totals, now, goTo, editFromReview, submitError, cartMode, ownOrders }
   const StepView = flowComponents[step - 1]
   const heading = flowHeadings[step - 1]
   const last = step === flowSteps.length
@@ -554,6 +555,7 @@ export default function OrderPage() {
   const occasions = useAsync(getOccasions)
   const settings = useAsync(getOrderSettings)
   const profile = useAsync(() => customerProfileApi.get(user?.uid), [user?.uid])
+  const ownOrders = useAsync(() => (user?.uid && ordersApi?.mine ? ordersApi.mine(user.uid).catch(() => []) : Promise.resolve([])), [user?.uid])
   // ?draft=ID is a link from the cart that resumes a saved draft
   const [search] = useSearchParams()
   const resumeId = search.get('draft')
@@ -590,6 +592,7 @@ export default function OrderPage() {
       customerProfile={profile.data || {}}
       customerEmail={user?.email || ''}
       cartMode={cartMode}
+      ownOrders={ownOrders.data ?? []}
       resumeDraft={resume.data?.magazineId === magazine.data.id ? resume.data : null}
     />
   )

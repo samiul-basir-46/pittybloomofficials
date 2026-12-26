@@ -2,6 +2,7 @@ const JWKS_URL = 'https://www.googleapis.com/service_accounts/v1/jwk/securetoken
 import { handleGuestMedia, handleGuestOrder } from './guestOrders.js'
 import { handleAdvancePaymentSubmit } from './advancePayments.js'
 import {
+  handleClearSteadfastWebhookLogs,
   handleSteadfastDispatch,
   handleSteadfastFraudCheck,
   handleSteadfastStatusRefresh,
@@ -227,6 +228,11 @@ export default {
     if (request.method === 'GET' && url.pathname === '/steadfast/webhook-logs') {
       if (!await hasAdminRole(request, env, claims)) return json({ error: 'Admin access is required to view webhook logs.' }, 403, cors)
       return handleSteadfastWebhookLogs(request, env, url, cors)
+    }
+
+    if (request.method === 'DELETE' && url.pathname === '/steadfast/webhook-logs') {
+      if (!await hasAdminRole(request, env, claims)) return json({ error: 'Admin access is required to clear webhook logs.' }, 403, cors)
+      return handleClearSteadfastWebhookLogs(request, env, url, cors)
     }
 
     if (request.method === 'GET' && url.pathname === '/books') {

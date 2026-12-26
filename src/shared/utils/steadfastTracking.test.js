@@ -40,7 +40,23 @@ describe('steadfastTracking shared utilities', () => {
     expect(classifyTrackingMessageStage('Consignment note updated.')).toBeNull()
   })
 
-  it('builds an honest 7-stage timeline with no fabricated intermediate timestamps', () => {
+  it('builds an honest 6-stage timeline where placing an order immediately confirms it', () => {
+    const fresh = {
+      id: 'PB-261221-00',
+      createdAt: '2026-12-21T03:00:00.000Z',
+      status: 'New',
+      trackingHistory: [],
+    }
+    const freshTimeline = buildTrackingTimeline(fresh)
+    expect(freshTimeline.stages[0]).toMatchObject({
+      key: 'confirmed',
+      title: 'Order Confirmed',
+      done: true,
+      current: true,
+      timestamp: '2026-12-21T03:00:00.000Z',
+    })
+    expect(freshTimeline.stages[1]).toMatchObject({ key: 'processing', done: false, current: false })
+
     const order = {
       id: 'PB-261221-01',
       createdAt: '2026-12-21T03:00:00.000Z',
@@ -53,7 +69,6 @@ describe('steadfastTracking shared utilities', () => {
     }
     const { stages, specialStatus } = buildTrackingTimeline(order)
     expect(stages.map((s) => s.title)).toEqual([
-      'Order Placed',
       'Order Confirmed',
       'Processing',
       'Dispatched',
@@ -63,10 +78,10 @@ describe('steadfastTracking shared utilities', () => {
     ])
     expect(stages[0]).toMatchObject({ done: true, timestamp: '2026-12-21T03:00:00.000Z' })
     expect(stages[1]).toMatchObject({ done: true, timestamp: '' })
-    expect(stages[3]).toMatchObject({ done: true, current: true, timestamp: '2026-12-21T08:00:00.000Z' })
+    expect(stages[2]).toMatchObject({ done: true, current: true, timestamp: '2026-12-21T08:00:00.000Z' })
+    expect(stages[3]).toMatchObject({ done: false, timestamp: '' })
     expect(stages[4]).toMatchObject({ done: false, timestamp: '' })
     expect(stages[5]).toMatchObject({ done: false, timestamp: '' })
-    expect(stages[6]).toMatchObject({ done: false, timestamp: '' })
     expect(specialStatus).toBeNull()
 
     const holdTimeline = buildTrackingTimeline({ ...order, courierStatus: 'hold', courierMessage: 'Customer unreachable' })

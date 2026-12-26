@@ -43,6 +43,7 @@ export default function SongBookOrderPage() {
   const { items: cartItems, put: putCartItem, replace: replaceCartItem, remove: removeCartItem } = useCart()
   const bookQuery = useAsync(() => getSongBook(id), [id])
   const settingsQuery = useAsync(getOrderSettings)
+  const ownOrdersQuery = useAsync(() => (user?.uid && ordersApi?.mine ? ordersApi.mine(user.uid).catch(() => []) : Promise.resolve([])), [user?.uid])
   const book = bookQuery.data
   const settings = settingsQuery.data ?? {}
   const cartMode = params.get('mode') === 'cart'
@@ -174,7 +175,7 @@ export default function SongBookOrderPage() {
       <Button as={Link} className="mt-6" to="/song-books">Back to Song Books</Button></Card></Container>
   }
 
-  const ctx = { copies, occasions: [], draft, update, errors, clear, settings, now, totals, cartMode, productName: 'Song Book' }
+  const ctx = { copies, occasions: [], draft, update, errors, clear, settings, now, totals, cartMode, productName: 'Song Book', ownOrders: ownOrdersQuery.data ?? [] }
   const headings = [
     ['Personalize your Song Book', 'Tell us who it is for and which song belongs in the book.'],
     ['Add your photos', 'Choose the photos that will appear in your Song Book.'],

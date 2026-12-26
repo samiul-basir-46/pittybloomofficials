@@ -69,6 +69,17 @@ export async function fetchSteadfastWebhookLogs(orderId, limit = 20) {
   return Array.isArray(result.logs) ? result.logs : []
 }
 
+export async function clearUnauthorizedWebhookLogs() {
+  if (!MEDIA_API) throw new Error('Courier API is not configured. Set VITE_MEDIA_API_URL and try again.')
+  const response = await fetch(`${MEDIA_API}/steadfast/webhook-logs?outcome=unauthorized`, {
+    method: 'DELETE',
+    headers: await adminHeaders(),
+  })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(result.error || 'Could not clear unauthorized logs.')
+  return Number(result.deleted) || 0
+}
+
 const toInt = (value) => {
   const number = Number(value)
   return Number.isFinite(number) && number >= 0 ? Math.round(number) : null

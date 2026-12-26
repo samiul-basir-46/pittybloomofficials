@@ -38,6 +38,7 @@ const initialDraft = (type = 'frame') => ({
   type,
   name: '',
   optionId: '',
+  customFrameSize: '',
   productId: '',
   format: 'A4',
   pages: '8',
@@ -133,7 +134,7 @@ export default function OrderItemAddPanel({ onAdd, onCancel }) {
   // Resolve automatic website price & catalog metadata for every product type.
   const pricingInfo = useMemo(() => {
     if (draft.type === 'frame') {
-      const selectedOption = frameOptions.find((o) => o.id === draft.optionId) ?? frameOptions[0] ?? null
+      const selectedOption = draft.optionId === 'custom' ? null : (frameOptions.find((o) => o.id === draft.optionId) ?? frameOptions[0] ?? null)
       const websiteUnit = Number(selectedOption?.price) || 0
       const unitPrice = hasCustomPrice ? Number(draft.price) : websiteUnit
       return { websiteUnit, unitPrice, total: unitPrice * qty, auto: !hasCustomPrice && websiteUnit > 0, option: selectedOption }
@@ -261,12 +262,25 @@ export default function OrderItemAddPanel({ onAdd, onCancel }) {
         price: pricingInfo.total,
       }
     } else if (draft.type === 'frame') {
-      const optionLabel = [pricingInfo.option?.label, note].filter(Boolean).join(' · ')
+      const frameSize = draft.optionId === 'custom' || !frameOptions.length
+        ? draft.customFrameSize.trim()
+        : (pricingInfo.option?.label || '').trim()
+      if (!frameSize) {
+        setFormError('Select or enter a frame size.')
+        return
+      }
+      const optionLabel = [frameSize, note].filter(Boolean).join(' · ')
       item = {
         ...typeMeta.line,
-        ...(pricingInfo.option?.id ? { optionId: pricingInfo.option.id } : {}),
+        optionId: pricingInfo.option?.id || frameSize,
         name: draft.name.trim() || frameProduct?.name || 'Frame',
         optionLabel,
+        meta: {
+          ...(pricingInfo.option?.id ? { frameSizeId: pricingInfo.option.id } : {}),
+          frameSize,
+        },
+        details: [{ label: 'Frame size', value: frameSize }],
+        ...(note ? { note } : {}),
         qty,
         price: pricingInfo.unitPrice,
       }
@@ -340,13 +354,32 @@ export default function OrderItemAddPanel({ onAdd, onCancel }) {
           <input className={`${inputClass} mt-1`} value={draft.name} onChange={(e) => update('name', e.target.value)} placeholder="Auto-filled if left blank" />
         </label>
 
-        {draft.type === 'frame' && frameOptions.length > 0 && (
-          <label className="block text-xs font-medium text-ink/75 sm:col-span-2">
-            Frame size
-            <select aria-label="Frame size" className={`${inputClass} mt-1`} value={pricingInfo.option?.id || ''} onChange={(e) => update('optionId', e.target.value)}>
-              {frameOptions.map((opt) => <option key={opt.id} value={opt.id}>{opt.label} · {formatPrice(opt.price)}</option>)}
-            </select>
-          </label>
+        {draft.type === 'frame' && (
+          <>
+            <label className="block text-xs font-medium text-ink/75 sm:col-span-2">
+              Frame size *
+              <select
+                aria-label="Frame size"
+                className={`${inputClass} mt-1`}
+                value={draft.optionId === 'custom' || !frameOptions.length ? 'custom' : (pricingInfo.option?.id || '')}
+                onChange={(e) => update('optionId', e.target.value)}
+              >
+                {frameOptions.map((opt) => <option key={opt.id} value={opt.id}>{opt.label} · {formatPrice(opt.price)}</option>)}
+                <option value="custom">Custom size…</option>
+              </select>
+            </label>
+            {(draft.optionId === 'custom' || !frameOptions.length) && (
+              <label className="block text-xs font-medium text-ink/75 sm:col-span-2">
+                Custom frame size *
+                <input
+                  className={`${inputClass} mt-1`}
+                  value={draft.customFrameSize}
+                  onChange={(e) => update('customFrameSize', e.target.value)}
+                  placeholder="e.g. 8×10 inch"
+                />
+              </label>
+            )}
+          </>
         )}
 
         {draft.type === 'sticker' && stickerOptions.length > 0 && (

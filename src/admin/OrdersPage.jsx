@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { itemCategory } from '../shared/utils/orderCategory'
-import { Search, ClipboardList, ChevronDown, Check, LoaderCircle, Plus, CalendarDays, SlidersHorizontal, Truck, X } from 'lucide-react'
+import { Search, ClipboardList, ChevronDown, Check, LoaderCircle, Plus, CalendarDays, SlidersHorizontal, X } from 'lucide-react'
 import useAsync from '../shared/hooks/useAsync'
 import useOrders from '../shared/hooks/useOrders'
 import { getOrderSettings, ordersApi } from '../shared/services/contentService'
@@ -141,7 +141,6 @@ function useIsMobile(breakpoint = 768) {
 }
 
 export default function OrdersPage({ fixedView = 'all' }) {
-  const isMobile = useIsMobile(768)
   const isCompact = useIsMobile(640)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const ordersQuery = useOrders()
@@ -409,94 +408,6 @@ export default function OrdersPage({ fixedView = 'all' }) {
           )}
 
           {ordersQuery.error ? <p role="alert" className="m-5 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">The orders could not be loaded. Please refresh the page.</p> : ordersQuery.loading && !ordersQuery.data ? <p className="py-12 text-center text-sm text-[#6B665C]">Loading orders…</p> : matching.length === 0 ? <div className="py-16 text-center text-[#6B665C]"><ClipboardList className="mx-auto mb-3" />{all.length ? 'No orders match these filters.' : 'No orders yet.'}</div> : <>
-            {isMobile ? (
-              <div className="divide-y divide-[#EEEAE0] bg-[#FDFCF9]">
-                {pageRows.map(({ order, urgency }) => {
-                  const payment = paymentSummaryFor(order)
-                  const deliveryText = deliveryDateLabel(order, urgency)
-                  const trackingCode = String(order.trackingNumber || order.tracking_code || order.steadfastTrackingCode || '').trim()
-                  const consignmentId = String(order.consignmentId || order.consignment_id || '').trim()
-                  const courierMeta = fixedView === 'dispatched' ? courierStatusMeta(order.courierStatus || order.steadfastConsignment?.status || 'in_review') : null
-                  return (
-                    <article key={order.id} className="space-y-2.5 p-3.5 transition hover:bg-[#FAF8F3]">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <Link className="text-sm font-semibold text-[#2F3A33] hover:underline" to={`/admin/orders/${encodeURIComponent(order.id)}`} state={{ from: listLocation }}>
-                            #{order.id}
-                          </Link>
-                          <div className="mt-0.5 text-[11px] text-[#6B665C]">
-                            {displayDate(fixedView === 'dispatched' ? (order.dispatchDate || order.statusUpdatedAt || order.createdAt) : order.createdAt)}
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                          {fixedView !== 'dispatched' && (urgency.level === 'urgent' || urgency.level === 'overdue') && (
-                            <span className="inline-block whitespace-nowrap rounded-full bg-[#F6E3DF] px-2.5 py-0.5 text-[11px] font-semibold text-[#8F3A31]">
-                              {urgency.level === 'overdue' ? 'Overdue' : 'Urgent'}
-                            </span>
-                          )}
-                          {fixedView === 'dispatched' && courierMeta ? (
-                            <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${courierMeta.pill}`}>
-                              <span aria-hidden="true" className={`size-1.5 rounded-full ${courierMeta.dot}`} />
-                              {courierMeta.label}
-                            </span>
-                          ) : (
-                            <StatusPill status={order.status} />
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="text-xs">
-                        <div className="font-medium text-[#2A2824]">{order.customer?.name || '—'}</div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[#6B665C]">
-                          <span>{phoneOf(order)}</span>
-                          {instagramOf(order) && <span className="text-[#8A665F]">@{instagramOf(order)}</span>}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap gap-1">
-                        {itemTags(order.items).map((tag) => (
-                          <span key={tag.label} className="inline-block rounded-full bg-[#EFEBE1] px-2.5 py-0.5 text-[11px] font-medium text-[#4A463E]">
-                            {tag.label}{tag.qty > 1 ? ` × ${tag.qty}` : ''}
-                          </span>
-                        ))}
-                      </div>
-
-                      {fixedView === 'dispatched' && (trackingCode || consignmentId) && (
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-[#E6E2D8] bg-[#F4F1EA] px-3 py-2 text-[11px]">
-                          <span className="inline-flex items-center gap-1 font-semibold text-[#532F30]">
-                            <Truck size={12} aria-hidden="true" />
-                            <span className="break-all font-mono">{trackingCode || 'No code yet'}</span>
-                          </span>
-                          {consignmentId && <span className="font-mono text-[#6B665C]">CID: {consignmentId}</span>}
-                        </div>
-                      )}
-
-                      <div className="flex items-end justify-between gap-3 border-t border-dashed border-[#EEEAE0] pt-2.5">
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-semibold text-[#2A2824]">{formatPrice(payment.total)}</span>
-                            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${payment.meta.pill}`}>{payment.meta.label}</span>
-                          </div>
-                          <div className="mt-1 flex items-center gap-1 text-[11px] text-[#6B665C]">
-                            <CalendarDays size={12} className="shrink-0 text-[#8A8277]" aria-hidden="true" />
-                            {deliveryText ? (
-                              <span className={urgency.level === 'overdue' || urgency.daysLeft === 0 ? 'font-semibold text-[#8F3A31]' : 'font-medium text-[#2A2824]'}>
-                                {deliveryText}
-                              </span>
-                            ) : (
-                              <span>No delivery date</span>
-                            )}
-                          </div>
-                        </div>
-                        <Link className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-xl border border-[#D9D4C7] bg-white px-4 text-xs font-semibold text-[#2A2824] hover:bg-[#F1EEE6]" to={`/admin/orders/${encodeURIComponent(order.id)}`} state={{ from: listLocation }}>
-                          View
-                        </Link>
-                      </div>
-                    </article>
-                  )
-                })}
-              </div>
-            ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[1040px] border-collapse text-sm">
                 <thead><tr className="bg-[#F7F4ED] text-left text-xs font-semibold uppercase tracking-[.06em] text-[#6B665C]"><th className="px-5 py-3">Order</th><th className="px-5 py-3">Customer</th><th className="px-5 py-3">Items</th><th className="px-5 py-3">{fixedView === 'dispatched' ? 'Courier' : 'Priority'}</th><th className="px-5 py-3">Status</th><th className="px-5 py-3">Delivery &amp; Payment</th><th className="px-5 py-3" /></tr></thead>
@@ -550,7 +461,6 @@ export default function OrdersPage({ fixedView = 'all' }) {
                 </tr>})}</tbody>
               </table>
             </div>
-            )}
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-[#EEEAE0] px-4 py-3.5 sm:px-5"><span className="text-xs text-[#6B665C]">Showing {first}–{last} of {matching.length} orders</span><div className="flex gap-2"><button type="button" disabled={page <= 1} onClick={() => set('page', String(page - 1), '1', false)} className="inline-flex min-h-11 items-center rounded-[10px] border border-[#D9D4C7] bg-[#FDFCF9] px-4 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-45">Previous</button><button type="button" disabled={page >= pages} onClick={() => set('page', String(page + 1), '1', false)} className="inline-flex min-h-11 items-center rounded-[10px] border border-[#D9D4C7] bg-[#FDFCF9] px-4 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-45">Next</button></div></footer>
           </>}
         </section>

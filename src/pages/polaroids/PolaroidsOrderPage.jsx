@@ -6,6 +6,7 @@ import Button from '../../shared/ui/Button'
 import QtyStepper from '../../shared/ui/QtyStepper'
 import useAsync from '../../shared/hooks/useAsync'
 import useDeliveryCharges from '../../shared/hooks/useDeliveryCharges'
+import useDeliveryPhoneAutofill from '../../shared/hooks/useDeliveryPhoneAutofill'
 import { getPolaroidProduct, getPolaroidProducts, ordersApi } from '../../shared/services/contentService'
 import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
@@ -27,6 +28,7 @@ export default function PolaroidsOrderPage() {
   const navigate = useNavigate()
   const { add: addToCart } = useCart()
   const { user } = useAuth()
+  const { tryAutofill } = useDeliveryPhoneAutofill(user?.uid)
   const itemId = params.get('item') || ''
   // A Polaroid chosen from the list (Admin > Polaroid settings) or, when none exist, the single legacy Polaroid product.
   const { data: product, loading } = useAsync(async () => {
@@ -89,7 +91,23 @@ export default function PolaroidsOrderPage() {
     setReference(added ?? null)
     setError('')
   }
-  const setCustomerField = (field) => (event) => setCustomer((current) => ({ ...current, [field]: event.target.value }))
+  const setCustomerField = (field) => (event) => {
+    const val = event.target.value
+    setCustomer((current) => ({ ...current, [field]: val }))
+    if (field === 'phone') {
+      tryAutofill(val, (match) => {
+        const fullAddress = [match.address, match.city].filter(Boolean).join(', ')
+        setCustomer((current) => ({
+          ...current,
+          phone: val,
+          name: current.name || match.recipient || match.name || '',
+          instagram: current.instagram || (match.instagram ? `@${match.instagram}` : ''),
+          address: current.address || fullAddress,
+        }))
+        if (match.area) setDeliveryArea((current) => current || match.area)
+      })
+    }
+  }
   const placeOrder = async (event) => {
     event.preventDefault()
     if (placing) return

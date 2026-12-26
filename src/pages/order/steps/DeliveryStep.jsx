@@ -1,5 +1,7 @@
+import { useRef } from 'react'
 import { CalendarDays, Info } from 'lucide-react'
 import { formatPrice } from '../../../shared/utils/format'
+import { lookupDeliveryByPhone, normalizePhoneKey } from '../../../shared/utils/customerAutofill'
 import { Card, Field, Input } from '../components/FormField'
 import Calendar from '../components/Calendar'
 import { checkDate, longDate, orderingDay, rushSentence, toISO } from '../lib/pricing'
@@ -12,11 +14,50 @@ export const LOCATIONS = [
 export { longDate }
 
 export default function DeliveryStep({ ctx }) {
-  const { draft, update, errors, clear, settings, now, totals, cartMode, productName = 'magazine' } = ctx
+  const { draft, update, errors, clear, settings, now, totals, cartMode, productName = 'magazine', ownOrders = [] } = ctx
   const d = draft.delivery
+  const lastFilledKeyRef = useRef('')
+
+  const applySavedDelivery = (match) => {
+    if (!match) return
+    clear('phone', 'recipient', 'address', 'city', 'location')
+    update((x) => {
+      const nextLoc = x.delivery.location || match.area || ''
+      const stillOk = x.delivery.date && nextLoc && checkDate(x.delivery.date, nextLoc, settings, now).allowed
+      return {
+        ...x,
+        delivery: {
+          ...x.delivery,
+          phone: x.delivery.phone || match.deliveryPhone || '',
+          recipient: x.delivery.recipient || match.recipient || match.name || '',
+          address: x.delivery.address || match.address || '',
+          city: x.delivery.city || match.city || '',
+          location: nextLoc,
+          date: stillOk ? x.delivery.date : '',
+        },
+        contact: x.contact ? {
+          ...x.contact,
+          name: x.contact.name || match.name || match.recipient || '',
+          phone: x.contact.phone || match.whatsapp || match.deliveryPhone || '',
+          instagram: x.contact.instagram || (match.instagram ? `@${match.instagram}` : ''),
+        } : x.contact,
+      }
+    })
+  }
+
   const set = (key) => (value) => {
     clear(key)
     update((x) => ({ ...x, delivery: { ...x.delivery, [key]: value } }))
+    if (key === 'phone') {
+      const phoneKey = normalizePhoneKey(value)
+      if (phoneKey.length >= 10 && lastFilledKeyRef.current !== phoneKey) {
+        const match = lookupDeliveryByPhone(value, ownOrders)
+        if (match) {
+          lastFilledKeyRef.current = phoneKey
+          applySavedDelivery(match)
+        }
+      }
+    }
   }
   const chooseLocation = (id) => {
     clear('location', 'date')

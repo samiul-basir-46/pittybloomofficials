@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowLeft, ImagePlus, LoaderCircle, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, ImagePlus, LoaderCircle, Plus, Trash2 } from 'lucide-react'
 import useAsync from '../shared/hooks/useAsync'
 import {
+  getFrameProducts,
   getOccasions,
   getOrderSettings,
   getPolaroidProducts,
@@ -14,8 +15,11 @@ import { SIZES } from '../pages/magazine-detail/data'
 import { photoStripPricing, polaroidPricing, validPacks } from '../pages/polaroids/packs'
 import { uploadCatalogImage } from '../shared/services/catalogImageStore'
 import { compressImage } from '../shared/utils/compressImage'
-import { deliveryFee, validBangladeshPhone } from '../shared/utils/manualOrderRules'
+import { deliveryFee, validBangladeshPhone, validWhatsAppPhone } from '../shared/utils/manualOrderRules'
+import { findReturningCustomerInOrders, normalizePhoneKey } from '../shared/utils/customerAutofill'
+import { parseOptions } from '../shared/utils/options'
 import { formatPrice } from '../shared/utils/format'
+import { formatFrameSummaryPart } from './orderSummary'
 import { inputClass } from './classes'
 
 // Orders that arrive by message (WhatsApp, Messenger, Instagram, phone) are typed in here by the team.
@@ -42,6 +46,8 @@ const newLine = () => ({
   key: Math.random().toString(36).slice(2),
   type: 'magazine',
   productId: '',
+  frameSizeId: '',
+  customFrameSize: '',
   format: 'A4',
   pages: '8',
   customPages: '',
@@ -72,15 +78,27 @@ export default function AddOrderPage() {
   const settings = useAsync(getOrderSettings).data ?? {}
   const polaroidProducts = useAsync(getPolaroidProducts).data ?? []
   const catalog = useAsync(getProducts).data ?? []
+  const frameCatalogProducts = useAsync(getFrameProducts).data ?? []
   const sizesQuery = useAsync(sizesApi.list)
   const occasions = useAsync(getOccasions).data ?? []
+  const existingOrders = useAsync(() => (ordersApi.list ? ordersApi.list().catch(() => []) : Promise.resolve([]))).data ?? []
   const magazineSizes = useMemo(
     () => (sizesQuery.data?.length ? sizesQuery.data : SIZES),
     [sizesQuery.data],
   )
+  const frameProduct = catalog.find((row) => row.id === 'frame')
+  const frameOptions = useMemo(() => {
+    const parsed = parseOptions(frameProduct?.options)
+    if (parsed.length) return parsed
+    return frameCatalogProducts
+      .filter((frame) => Number(frame.price) > 0)
+      .map((frame) => ({ id: frame.id, label: frame.title || frame.size || 'Frame', price: Number(frame.price), tag: frame.tag || '' }))
+  }, [frameProduct?.options, frameCatalogProducts])
 
   const [channel, setChannel] = useState('WhatsApp')
-  const [customer, setCustomer] = useState({ name: '', phone: '', instagram: '', address: '', city: '', area: 'inside', date: '', note: '' })
+  const [customer, setCustomer] = useState({ name: '', phone: '', whatsapp: '', instagram: '', address: '', city: '', area: 'inside', date: '', note: '' })
+  const [autofillNotice, setAutofillNotice] = useState(null)
+  const lastAutofilledKeyRef = useRef('')
   const [lines, setLines] = useState([newLine()])
   const [charge, setCharge] = useState('')
   const [shots, setShots] = useState([])
@@ -114,6 +132,69 @@ export default function AddOrderPage() {
     return sizesForFormat(format).find((size) => Number(size.pages) === pages) ?? null
   }
 
+  const matchedFrameOption = (line) => {
+    if (line.type !== 'frame' || line.frameSizeId === 'custom') return null
+    if (!frameOptions.length) return null
+    return frameOptions.find((option) => option.id === line.frameSizeId) ?? frameOptions[0] ?? null
+  }
+
+  const resolvedFrameSize = (line) => {
+    if (line.type !== 'frame') return ''
+    if (line.frameSizeId === 'custom' || !frameOptions.length) return line.customFrameSize.trim()
+    return matchedFrameOption(line)?.label?.trim() || ''
+  }
+
+  const matchedCustomer = useMemo(() => {
+    const byDelivery = findReturningCustomerInOrders(existingOrders, customer.phone)
+    if (byDelivery) return { match: byDelivery, key: normalizePhoneKey(customer.phone) }
+    const byWa = findReturningCustomerInOrders(existingOrders, customer.whatsapp)
+    if (byWa) return { match: byWa, key: normalizePhoneKey(customer.whatsapp) }
+    return null
+  }, [existingOrders, customer.phone, customer.whatsapp])
+
+  const applyCustomerMatch = (match, { overwrite = false } = {}) => {
+    if (!match) return
+    const savedWa = match.whatsapp && normalizePhoneKey(match.whatsapp) !== normalizePhoneKey(match.deliveryPhone)
+      ? match.whatsapp
+      : ''
+    setCustomer((current) => ({
+      ...current,
+      name: overwrite ? (match.name || current.name) : (current.name || match.name || ''),
+      phone: overwrite ? (match.deliveryPhone || current.phone) : (current.phone || match.deliveryPhone || ''),
+      whatsapp: overwrite ? savedWa : (current.whatsapp || savedWa),
+      instagram: overwrite ? (match.instagram || '') : (current.instagram || match.instagram || ''),
+      address: overwrite ? (match.address || current.address) : (current.address || match.address || ''),
+      city: overwrite ? (match.city || '') : (current.city || match.city || ''),
+      area: match.area ? (overwrite || !current.address.trim() ? match.area : current.area) : current.area,
+    }))
+    setAutofillNotice(match)
+  }
+
+  useEffect(() => {
+    if (!matchedCustomer) {
+      if (!customer.phone.trim() && !customer.whatsapp.trim()) {
+        lastAutofilledKeyRef.current = ''
+        setAutofillNotice(null)
+      }
+      return
+    }
+    if (lastAutofilledKeyRef.current === matchedCustomer.key) return
+    lastAutofilledKeyRef.current = matchedCustomer.key
+    applyCustomerMatch(matchedCustomer.match, { overwrite: false })
+  }, [matchedCustomer])
+
+  const clearAutofilledDelivery = () => {
+    setCustomer((current) => ({
+      ...current,
+      name: '',
+      instagram: '',
+      address: '',
+      city: '',
+      area: 'inside',
+    }))
+    setAutofillNotice(null)
+  }
+
   const setC = (key) => (event) => setCustomer((current) => ({ ...current, [key]: event.target.value }))
   const setLine = (key, field, value) => setLines((list) => list.map((line) => {
     if (line.key !== key) return line
@@ -121,6 +202,14 @@ export default function AddOrderPage() {
     // Start Polaroids at the minimum order so the website price shows straight away.
     if (field === 'type' && value === 'polaroids' && Number(line.qty) <= 1) {
       next.qty = String(Math.max(1, Number(polaroidProducts[0]?.minQuantity) || 9))
+    }
+    if (field === 'type' && value === 'frame') {
+      if (!next.frameSizeId) {
+        next.frameSizeId = frameOptions[0]?.id || 'custom'
+      }
+    }
+    if (field === 'frameSizeId' && value !== 'custom') {
+      next.customFrameSize = ''
     }
     if (field === 'type' && value === 'magazine') {
       const format = next.format === 'A5' ? 'A5' : 'A4'
@@ -174,6 +263,16 @@ export default function AddOrderPage() {
       return { qty, size, websiteBase, websiteUnit, unitPrice, auto: false, total: unitPrice * qty }
     }
 
+    if (line.type === 'frame') {
+      const option = matchedFrameOption(line)
+      const websiteUnit = Number(option?.price) || 0
+      if (websiteUnit > 0 && !custom) {
+        return { qty, option, websiteUnit, unitPrice: websiteUnit, auto: true, total: websiteUnit * qty }
+      }
+      const unitPrice = Number(line.price) || 0
+      return { qty, option, websiteUnit, unitPrice, auto: false, total: unitPrice * qty }
+    }
+
     const product = OFFER_TYPES.includes(line.type) ? offerProduct(line) : null
     if (product && !custom) {
       const pricing = line.type === 'photo-strip' ? photoStripPricing(product, qty) : polaroidPricing(product, qty)
@@ -210,12 +309,18 @@ export default function AddOrderPage() {
     if (busyRef.current) return
     setError('')
     if (!customer.name.trim()) return setError('Enter the customer name.')
-    if (!validBangladeshPhone(customer.phone)) return setError('Enter a valid phone / WhatsApp number (01XXXXXXXXX).')
+    const deliveryPhone = customer.phone.trim()
+    const whatsappInput = customer.whatsapp.trim()
+    if (!validBangladeshPhone(deliveryPhone)) return setError('Enter a valid order / delivery phone number (01XXXXXXXXX).')
+    if (whatsappInput && !validWhatsAppPhone(whatsappInput)) return setError('Enter a valid WhatsApp number (any country) or leave it blank if same.')
     if (!customer.address.trim()) return setError('Enter the delivery address.')
-    const filled = lines.filter((line) => line.type === 'magazine' || line.name.trim() || line.details.trim() || line.price || OFFER_TYPES.includes(line.type))
+    const filled = lines.filter((line) => line.type === 'magazine' || line.type === 'frame' || line.name.trim() || line.details.trim() || line.price || OFFER_TYPES.includes(line.type))
     if (!filled.length) return setError('Add at least one product.')
     if (filled.some((line) => line.type === 'magazine' && resolvedMagazinePages(line) <= 0)) {
       return setError('Select or enter the number of pages for every Magazine.')
+    }
+    if (filled.some((line) => line.type === 'frame' && !resolvedFrameSize(line))) {
+      return setError('Select or enter a frame size for every Frame.')
     }
     if (filled.some((line) => !(linePrice(line).total > 0))) return setError('Enter a price for every product.')
     if (shots.some((shot) => shot.pending)) return setError('Wait for the screenshots to finish loading.')
@@ -251,6 +356,24 @@ export default function AddOrderPage() {
             price: priced.unitPrice,
           }
         }
+        if (line.type === 'frame') {
+          const frameSize = resolvedFrameSize(line)
+          const note = line.details.trim()
+          return {
+            ...type.line,
+            optionId: priced.option?.id || frameSize,
+            name: line.name.trim() || frameProduct?.name || 'Frame',
+            optionLabel: [frameSize, note].filter(Boolean).join(' · '),
+            meta: {
+              ...(priced.option?.id ? { frameSizeId: priced.option.id } : {}),
+              frameSize,
+            },
+            details: [{ label: 'Frame size', value: frameSize }],
+            ...(note ? { note } : {}),
+            qty,
+            price: priced.unitPrice,
+          }
+        }
         if (OFFER_TYPES.includes(line.type)) {
           // Same shape as website orders: the whole pack is one line (qty 1, price = total), pieces in the label.
           const rate = priced.auto
@@ -264,19 +387,19 @@ export default function AddOrderPage() {
       const isMagazine = (item) => item.kind === 'magazine'
       const magazineTotal = items.filter(isMagazine).reduce((sum, item) => sum + item.price * item.qty, 0)
       const otherTotal = items.filter((item) => !isMagazine(item)).reduce((sum, item) => sum + item.price * item.qty, 0)
-      const phone = customer.phone.trim()
+      const whatsapp = whatsappInput || deliveryPhone
       const area = customer.area
       const date = customer.date
       const order = {
         createdAt: new Date().toISOString(), status: 'New', source: `Admin entry · ${channel}`, orderType: 'admin-entry',
         customer: {
-          name: customer.name.trim(), phone, whatsapp: phone, instagram: customer.instagram.trim() ? `@${customer.instagram.trim().replace(/^@+/, '')}` : '',
-          address: [customer.address.trim(), customer.city.trim()].filter(Boolean).join(', '), recipient: customer.name.trim(), deliveryPhone: phone,
+          name: customer.name.trim(), phone: whatsapp, whatsapp, instagram: customer.instagram.trim() ? `@${customer.instagram.trim().replace(/^@+/, '')}` : '',
+          address: [customer.address.trim(), customer.city.trim()].filter(Boolean).join(', '), recipient: customer.name.trim(), deliveryPhone,
           deliveryAddress: customer.address.trim(), ordererName: customer.name.trim(), ...(customer.note.trim() ? { note: customer.note.trim() } : {}),
         },
         items, magazineTotal, addonTotal: 0, otherTotal,
         delivery: [labelArea(area), date && new Date(`${date}T12:00:00+06:00`).toLocaleDateString('en-GB', { timeZone: 'Asia/Dhaka', day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).join(' · '),
-        deliveryInfo: { location: area, locationLabel: labelArea(area), city: customer.city.trim(), date, phone, recipient: customer.name.trim(), address: customer.address.trim(), standardCharge: deliveryCharge, rushCharge: 0 },
+        deliveryInfo: { location: area, locationLabel: labelArea(area), city: customer.city.trim(), date, phone: deliveryPhone, recipient: customer.name.trim(), address: customer.address.trim(), standardCharge: deliveryCharge, rushCharge: 0 },
         deliveryCharge, rushCharge: 0, total: subtotal + deliveryCharge,
         ...(screenshots.length ? { screenshots } : {}),
       }
@@ -300,15 +423,43 @@ export default function AddOrderPage() {
       <div className="space-y-5">
         <section className="rounded-2xl border border-sand bg-white p-5">
           <h2 className="mb-4 font-semibold">Customer & delivery</h2>
+          {autofillNotice && (
+            <div role="status" className="mb-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5 text-xs text-emerald-900">
+              <div className="flex min-w-0 items-center gap-2">
+                <CheckCircle2 size={15} className="shrink-0 text-emerald-600" />
+                <span className="min-w-0">
+                  <strong>Returning customer</strong> ({autofillNotice.orderCount} past {autofillNotice.orderCount === 1 ? 'order' : 'orders'}) — delivery info auto-filled
+                  {autofillNotice.address ? ` (${[autofillNotice.address, autofillNotice.city].filter(Boolean).join(', ')})` : ''}.
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => applyCustomerMatch(autofillNotice, { overwrite: true })}
+                  className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 font-semibold text-emerald-800 hover:bg-emerald-100/60"
+                >
+                  Fill all saved
+                </button>
+                <button
+                  type="button"
+                  onClick={clearAutofilledDelivery}
+                  className="rounded-lg px-2 py-1 font-medium text-emerald-800/75 hover:bg-emerald-100/60 hover:text-emerald-950"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Order / Delivery phone" required hint="Enter phone first — repeat customer info fills automatically."><input className={inputClass} inputMode="tel" value={customer.phone} onChange={setC('phone')} placeholder="01XXXXXXXXX" /></Field>
+            <Field label="WhatsApp number (optional)" hint="Any country's WhatsApp number (leave empty if same as order phone)."><input className={inputClass} inputMode="tel" value={customer.whatsapp} onChange={setC('whatsapp')} placeholder="01XXXXXXXXX or +33 7..." /></Field>
             <Field label="Customer name" required><input className={inputClass} value={customer.name} onChange={setC('name')} /></Field>
-            <Field label="Phone / WhatsApp" required><input className={inputClass} inputMode="tel" value={customer.phone} onChange={setC('phone')} placeholder="01XXXXXXXXX" /></Field>
-            <Field label="Instagram (optional)"><input className={inputClass} value={customer.instagram} onChange={setC('instagram')} placeholder="username" /></Field>
             <Field label="Order came from"><select className={inputClass} value={channel} onChange={(event) => setChannel(event.target.value)}>{CHANNELS.map((name) => <option key={name}>{name}</option>)}</select></Field>
+            <Field label="Instagram (optional)"><input className={inputClass} value={customer.instagram} onChange={setC('instagram')} placeholder="username" /></Field>
+            <Field label="Needed by (optional)" hint="Used for urgent / overdue marking."><input type="date" className={`${inputClass} block min-h-[44px] min-w-0 appearance-none`} value={customer.date} onChange={setC('date')} /></Field>
             <div className="sm:col-span-2"><Field label="Delivery address" required><textarea rows="2" className={inputClass} value={customer.address} onChange={setC('address')} /></Field></div>
             <Field label="City / district (optional)"><input className={inputClass} value={customer.city} onChange={setC('city')} /></Field>
             <Field label="Delivery area" required><select className={inputClass} value={customer.area} onChange={setC('area')}><option value="inside">Inside Dhaka</option><option value="outside">Outside Dhaka</option></select></Field>
-            <Field label="Needed by (optional)" hint="Used for urgent / overdue marking."><input type="date" className={`${inputClass} block min-h-[44px] min-w-0 appearance-none`} value={customer.date} onChange={setC('date')} /></Field>
             <div className="sm:col-span-2"><Field label="Note (optional)"><textarea rows="2" className={inputClass} value={customer.note} onChange={setC('note')} /></Field></div>
           </div>
         </section>
@@ -319,10 +470,15 @@ export default function AddOrderPage() {
             const priced = linePrice(line)
             const isOffer = OFFER_TYPES.includes(line.type)
             const isMagazine = line.type === 'magazine'
+            const isFrame = line.type === 'frame'
             const format = line.format === 'A5' ? 'A5' : 'A4'
             const formatOptions = isMagazine ? sizesForFormat(format) : []
             const pages = isMagazine ? resolvedMagazinePages(line) : 0
             const selectedOccasion = isMagazine ? occasions.find((entry) => entry.id === line.occasionId) : null
+            const selectedFrameSize = isFrame ? resolvedFrameSize(line) : ''
+            const frameSelectValue = isFrame
+              ? (line.frameSizeId === 'custom' || !frameOptions.length ? 'custom' : (priced.option?.id || frameOptions[0]?.id || 'custom'))
+              : ''
 
             return <div key={line.key} className="rounded-xl border border-sand bg-[#FFFEFC] p-4">
               <div className="mb-3 flex items-center justify-between"><p className="text-sm font-semibold">Product #{index + 1}</p>{lines.length > 1 && <button type="button" aria-label="Remove product" onClick={() => setLines((list) => list.filter((row) => row.key !== line.key))} className="grid size-8 place-items-center rounded-full text-red-600 hover:bg-red-50"><Trash2 size={15} /></button>}</div>
@@ -408,15 +564,80 @@ export default function AddOrderPage() {
                   </div>
                 </>}
 
-                <div className="sm:col-span-2"><Field label={isMagazine ? 'Personalization / notes (names, theme, design…)' : 'Details (size, names, design…)'}><textarea rows="2" className={inputClass} value={line.details} onChange={(event) => setLine(line.key, 'details', event.target.value)} /></Field></div>
+                {isFrame && <>
+                  <Field label="Frame size" required>
+                    <select
+                      aria-label={`Frame size for product ${index + 1}`}
+                      className={inputClass}
+                      value={frameSelectValue}
+                      onChange={(event) => setLine(line.key, 'frameSizeId', event.target.value)}
+                    >
+                      {frameOptions.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.label}{Number(option.price) > 0 ? ` · ${formatPrice(option.price)}` : ''}{option.tag ? ` · ${option.tag}` : ''}
+                        </option>
+                      ))}
+                      <option value="custom">Custom size…</option>
+                    </select>
+                  </Field>
+
+                  {frameSelectValue === 'custom' && (
+                    <Field label="Custom frame size" required>
+                      <input
+                        type="text"
+                        placeholder="e.g. 8×10 inch"
+                        className={inputClass}
+                        value={line.customFrameSize}
+                        onChange={(event) => setLine(line.key, 'customFrameSize', event.target.value)}
+                      />
+                    </Field>
+                  )}
+                </>}
+
+                <div className="sm:col-span-2"><Field label={isMagazine ? 'Personalization / notes (names, theme, design…)' : isFrame ? 'Design / personalization notes (optional)' : 'Details (size, names, design…)'}><textarea rows="2" className={inputClass} value={line.details} onChange={(event) => setLine(line.key, 'details', event.target.value)} /></Field></div>
                 {line.type === 'polaroids' && polaroidProducts.length > 1 && <div className="sm:col-span-2"><Field label="Polaroid type"><select className={inputClass} value={priced.product?.id || ''} onChange={(event) => setLine(line.key, 'productId', event.target.value)}>{polaroidProducts.map((item) => <option key={item.id} value={item.id}>{item.title || item.name} · ৳{item.unitPrice} each</option>)}</select></Field></div>}
                 <Field label={isOffer ? 'Pieces' : 'Quantity'}><input type="number" min="1" className={inputClass} value={line.qty} onChange={(event) => setLine(line.key, 'qty', event.target.value)} /></Field>
-                {isMagazine && priced.websiteUnit > 0
+                {(isMagazine || isFrame) && priced.websiteUnit > 0
                   ? <Field label="Custom price each (৳)" hint={`Leave empty to use website price (${formatPrice(priced.websiteUnit)}).`}><input type="number" min="0" className={inputClass} value={line.price} placeholder={String(priced.websiteUnit)} onChange={(event) => setLine(line.key, 'price', event.target.value)} /></Field>
                   : isOffer && priced.product
                     ? <Field label="Custom price each (৳)" hint="Leave empty to use the website price and offers."><input type="number" min="0" className={inputClass} value={line.price} placeholder={String(priced.product.unitPrice)} onChange={(event) => setLine(line.key, 'price', event.target.value)} /></Field>
                     : <Field label="Price each (৳)" required><input type="number" min="0" className={inputClass} value={line.price} onChange={(event) => setLine(line.key, 'price', event.target.value)} /></Field>}
               </div>
+
+              {isFrame && <div className="mt-3 rounded-xl bg-cream p-3 text-sm">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <span>
+                    <strong>{line.name.trim() || frameProduct?.name || 'Frame'}</strong>
+                    {' · '}<strong>{selectedFrameSize || 'Select size'}</strong>
+                    {' · '}{priced.qty} {priced.qty === 1 ? 'pc' : 'pcs'}
+                  </span>
+                  <strong className="text-brand">{formatPrice(priced.total)}</strong>
+                </div>
+                <p className="mt-1 text-xs text-ink/60">
+                  Summary preview:{' '}
+                  <code className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[11px] text-ink">
+                    {formatFrameSummaryPart(selectedFrameSize, priced.qty, line.name.trim() || frameProduct?.name || 'Frame')}
+                  </code>
+                  {priced.auto
+                    ? ` · website price (${formatPrice(priced.websiteUnit)} each)`
+                    : priced.unitPrice > 0
+                      ? ` · custom price (${formatPrice(priced.unitPrice)} each)`
+                      : ' · enter a price above'}
+                </p>
+                {frameOptions.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">
+                  {frameOptions.map((option) => {
+                    const active = frameSelectValue === option.id
+                    return <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => setLine(line.key, 'frameSizeId', option.id)}
+                      className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${active ? 'border-brand bg-brand text-white' : 'border-brand/25 bg-white text-brand hover:bg-[#FFFAF8]'}`}
+                    >
+                      {option.label}{Number(option.price) > 0 ? ` · ${formatPrice(option.price)}` : ''}
+                    </button>
+                  })}
+                </div>}
+              </div>}
 
               {isMagazine && <div className="mt-3 rounded-xl bg-cream p-3 text-sm">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">

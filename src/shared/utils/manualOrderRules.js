@@ -52,6 +52,15 @@ export const deliveryFee = (area, settings = {}) => {
 
 export const validBangladeshPhone = (value = '') => /^(?:\+?88)?01[3-9]\d{8}$/.test(String(value).replace(/[\s()-]/g, ''))
 
+// Accepts Bangladesh numbers and international WhatsApp numbers from any country (with or without + / 00).
+export const validWhatsAppPhone = (value = '') => {
+  const trimmed = String(value ?? '').trim()
+  if (!trimmed || !/^\+?[\d\s().-]+$/.test(trimmed)) return false
+  const digits = trimmed.replace(/\D/g, '')
+  const normalized = digits.startsWith('00') ? digits.slice(2) : digits
+  return normalized.length >= 7 && normalized.length <= 15
+}
+
 const IMAGE_MIME_BY_EXTENSION = {
   jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg', jfif: 'image/jpeg', pjpeg: 'image/jpeg', pjp: 'image/jpeg',
   png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp',

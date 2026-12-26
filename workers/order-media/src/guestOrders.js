@@ -505,9 +505,15 @@ export async function handleGuestOrder(request, env, cors) {
     const city = text(deliveryInput.city, 100)
     const area = deliveryInput.area === 'inside' || deliveryInput.area === 'outside' ? deliveryInput.area : ''
     const date = text(deliveryInput.date, 10)
+    const whatsappValid = (() => {
+      if (!whatsapp || !/^\+?[\d\s().-]+$/.test(whatsapp)) return false
+      const digits = whatsapp.replace(/\D/g, '')
+      const normalized = digits.startsWith('00') ? digits.slice(2) : digits
+      return normalized.length >= 7 && normalized.length <= 15
+    })()
     if (!orderName || !recipient || !address || !city || !area || !/^[A-Za-z0-9._]{1,30}$/.test(instagram)
       || !/^(?:\+?88)?01[3-9]\d{8}$/.test(phone.replace(/[\s()-]/g, ''))
-      || !/^(?:\+?88)?01[3-9]\d{8}$/.test(whatsapp.replace(/[\s()-]/g, ''))) throw new Error('Check the required contact and delivery details.')
+      || !whatsappValid) throw new Error('Check the required contact and delivery details.')
     const now = new Date()
     const offset = dateOffsetFromDhaka(date, now)
     if (!Number.isInteger(offset) || !Array.isArray(input.items) || input.items.length < 1 || input.items.length > 80) throw new Error('Choose a valid delivery date and at least one product.')

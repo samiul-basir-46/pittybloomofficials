@@ -14,7 +14,7 @@ import { photoStore } from '../pages/order/lib/photoStore'
 import { adminAuth } from '../shared/services/firebaseClient'
 import { useAdminAuth } from './AdminAuthContext'
 import { longDate } from '../pages/order/lib/pricing'
-import { checkSteadfastFraud, createSteadfastConsignment, evaluateFraudRisk, fetchSteadfastWebhookLogs, normalizeBangladeshPhone, refreshSteadfastStatus } from './steadfastApi'
+import { checkSteadfastFraud, clearUnauthorizedWebhookLogs, createSteadfastConsignment, evaluateFraudRisk, fetchSteadfastWebhookLogs, normalizeBangladeshPhone, refreshSteadfastStatus } from './steadfastApi'
 import { dispatchOrder, hasShipment } from './dispatchFlow'
 import { courierStatusMeta, safeSteadfastTrackingUrl } from '../shared/utils/steadfastTracking'
 import { downloadPhotoZip } from './photoZip'
@@ -60,6 +60,15 @@ const summarizeWebhookLog = (log = {}) => {
   const payload = log.payload && typeof log.payload === 'object' ? log.payload : null
   if (log.error) return log.error
   if (payload?.tracking_message) return String(payload.tracking_message)
+  if (log.notificationType === 'consignment_update' && Array.isArray(payload?.changed) && payload.changed.length) {
+    const values = payload.values && typeof payload.values === 'object' ? payload.values : {}
+    const parts = payload.changed.map((field) => {
+      const label = String(field).replace(/^cus_/, '').replace(/_/g, ' ')
+      const val = values[field]
+      return val != null && val !== '' ? `${label}: ${field === 'cod_amount' ? `৳${val}` : val}` : label
+    })
+    return `Updated ${parts.join(', ')}`
+  }
   if (log.notificationType === 'pickup_request' && payload?.pickup_location) {
     return `Pickup location: ${payload.pickup_location}`
   }
@@ -451,6 +460,7 @@ export default function OrderDetailPage() {
           ...c,
           name: editForm.name,
           phone: editForm.phone,
+          whatsapp: editForm.phone,
           instagram: editForm.instagram,
           email: editForm.email,
           note: editForm.note,
@@ -460,7 +470,7 @@ export default function OrderDetailPage() {
         },
         items,
         ...totals,
-        deliveryInfo,
+        deliveryInfo: { ...deliveryInfo, phone: editForm.deliveryPhone || editForm.phone },
         delivery,
         deliveryCharge,
         rushCharge,
@@ -502,10 +512,11 @@ export default function OrderDetailPage() {
   const openDispatch = () => {
     const phone = String(c.deliveryPhone || c.phone || '').replace(/\D/g, '')
     const localPhone = phone.startsWith('8801') ? phone.slice(2) : phone
+    const altBd = c.phone && c.phone !== (c.deliveryPhone || c.phone) ? normalizeBangladeshPhone(c.phone) : ''
     setDispatchForm({
       recipient_name: c.recipient || c.name || '',
       recipient_phone: localPhone,
-      alternative_phone: c.phone && c.phone !== (c.deliveryPhone || c.phone) ? String(c.phone).replace(/\D/g, '').replace(/^880(?=1)/, '') : '',
+      alternative_phone: altBd,
       recipient_address: c.address || '',
       cod_amount: String(Math.max(0, (Number(order.total) || 0) - (Number(order.advancePaid) || 0))),
       note: '',
@@ -561,6 +572,21 @@ export default function OrderDetailPage() {
       setWebhookLogs(logs)
     } catch (error) {
       setLogsError(error instanceof Error ? error.message : 'Could not load webhook logs.')
+    } finally {
+      setLogsLoading(false)
+    }
+  }
+  const handleClearUnauthorizedLogs = async () => {
+    if (logsLoading) return
+    setLogsLoading(true)
+    setLogsError('')
+    try {
+      const deleted = await clearUnauthorizedWebhookLogs()
+      const logs = await fetchSteadfastWebhookLogs(logScope === 'all' ? '' : order.id, 20)
+      setWebhookLogs(logs)
+      setNotice({ type: 'ok', text: deleted ? `Cleared ${deleted} old unauthorized log${deleted === 1 ? '' : 's'}.` : 'No unauthorized logs to clear.' })
+    } catch (error) {
+      setLogsError(error instanceof Error ? error.message : 'Could not clear unauthorized logs.')
     } finally {
       setLogsLoading(false)
     }
@@ -718,9 +744,21 @@ export default function OrderDetailPage() {
             {Array.isArray(webhookLogs) && (
               <div className="mt-5 border-t border-dashed border-sand pt-4">
                 <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <h3 className="text-xs font-semibold uppercase tracking-[.08em] text-ink/60">
-                    Steadfast webhook logs ({webhookLogs.length})
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-[.08em] text-ink/60">
+                      Steadfast webhook logs ({webhookLogs.length})
+                    </h3>
+                    {webhookLogs.some((log) => log.outcome === 'unauthorized') && (
+                      <button
+                        type="button"
+                        disabled={logsLoading}
+                        onClick={handleClearUnauthorizedLogs}
+                        className="rounded-lg border border-red-200 bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+                      >
+                        Clear old errors
+                      </button>
+                    )}
+                  </div>
                   <div className="inline-flex w-full rounded-xl border border-sand bg-cream p-0.5 text-xs font-medium sm:w-auto">
                     <button
                       type="button"

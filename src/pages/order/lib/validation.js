@@ -1,15 +1,16 @@
 import { checkDate } from './pricing'
+import { validWhatsAppPhone } from '../../../shared/utils/manualOrderRules'
 
-export const cleanPhone = (v = '') => v.replace(/[\s-]/g, '')
+export const cleanPhone = (v = '') => String(v ?? '').replace(/[\s()-]/g, '')
 export const isPhone = (v) => /^(?:\+?88)?01[3-9]\d{8}$/.test(cleanPhone(v))
 const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.trim())
 const blank = (v) => !String(v ?? '').trim()
 
 export const PHONE_MESSAGE = 'Enter a valid mobile number, like 01712345678.'
 
-// WhatsApp numbers: a Bangladesh mobile number, or any international number written with a + and country code.
-export const isWhatsApp = (v) => isPhone(v) || /^\+[1-9]\d{7,14}$/.test(cleanPhone(v))
-export const WHATSAPP_MESSAGE = 'Enter a valid WhatsApp number, like 01712345678, or +14155550123 for a number outside Bangladesh.'
+// WhatsApp numbers: accepts Bangladesh or any international number (with or without + / country code formatting).
+export const isWhatsApp = (v) => validWhatsAppPhone(v)
+export const WHATSAPP_MESSAGE = 'Enter a valid WhatsApp number (Bangladesh or international, e.g. 01712345678 or +33 7 59 41 95 15).'
 
 // Instagram: the username only (letters, numbers, dots and underscores, up to 30 characters), never a profile link.
 const stripAt = (v = '') => String(v).trim().replace(/^@+/, '')
