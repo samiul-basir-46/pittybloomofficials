@@ -108,20 +108,4 @@ export const store = {
       return Promise.resolve(value)
     } catch (error) { return Promise.reject(error) }
   },
-  clear: async () => {
-    if (!firebaseConfigured) {
-      Object.keys(localStorage).filter((key) => key.startsWith(PREFIX)).forEach((key) => localStorage.removeItem(key))
-      return
-    }
-    cloudCache.clear()
-    cloudInFlight.clear()
-    const writeDb = adminDb ?? db
-    const snapshot = await getDocs(collection(writeDb, CONTENT))
-    for (const group of chunk(snapshot.docs, 450)) {
-      const batch = writeBatch(writeDb)
-      group.forEach((item) => batch.delete(item.ref))
-      await batch.commit()
-    }
-    Object.keys(localStorage).filter((key) => key.startsWith(PREFIX)).forEach((key) => localStorage.removeItem(key))
-  },
 }

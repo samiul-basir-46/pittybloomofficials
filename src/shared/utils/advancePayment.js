@@ -7,8 +7,6 @@ export const DEFAULT_PAYMENT_METHODS = [
   { id: 'nagad', name: 'Nagad', number: '01622000471', accountType: 'Personal (Send Money)', enabled: true },
 ]
 
-export const PAYMENT_METHODS = ['bKash', 'Nagad', BANK_METHOD_NAME]
-
 export const DEFAULT_PAYMENT_CONFIRMATION =
   'Your payment information has been submitted successfully. We will review your payment and update your order status within 24 hours. You will receive a confirmation once your payment is verified.'
 

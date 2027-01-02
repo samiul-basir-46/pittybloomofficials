@@ -1,151 +1,135 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowLeft,
-  ArrowRight,
-  ArrowRightLeft,
-  Camera,
-  Check,
-  CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
-  ImagePlus,
-  Minus,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Sparkles,
-  Trash2,
-  X,
-} from 'lucide-react'
+  getOrderSettings,
+  magazineBuilderConfigApi,
+  magazineTemplatesApi,
+  ordersApi,
+} from '../../shared/services/contentService'
+import { auth, firebaseConfigured } from '../../shared/services/firebaseClient'
+import { formatPrice } from '../../shared/utils/format'
+import {
+  DEFAULT_MAGAZINE_BUILDER_CONFIG,
+  toBuilderTemplate,
+} from '../../shared/utils/magazineTemplates'
+import { photoStore } from '../order/lib/photoStore'
+import {
+  checkDate,
+  earliestDays,
+  fromISO,
+  longDate,
+  orderingDay,
+  rushSentence,
+  toISO,
+} from '../order/lib/pricing'
+import {
+  buildPageStructure,
+  canPlaceTemplateAt,
+  createInitialSlots,
+  normalizePageCount,
+  reorderSpreadSlots,
+  resizeSpreadSlots,
+  spreadCountForPages,
+} from './magazineStructure'
 import {
   MIX_COPY,
-  MIX_MAGAZINES,
+  MIX_DEFAULT_PAGES,
   MIX_MAX_PAGES,
   MIX_MIN_PAGES,
-  MIX_PAGE_BY_ID,
   MIX_PAGE_STEP,
-  MIX_TEMPLATE_PAGES,
   priceForMixPages,
 } from './mixCatalog'
-import PageArtwork from './PageArtwork'
-import MixFlipbook from './MixFlipbook'
-
-const DRAFT_STORAGE_KEY = 'pb_mix_magazine_draft_v1'
-const LANG_STORAGE_KEY = 'pb_mix_magazine_lang_v1'
-
-const makeUid = () => `slot-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-
-function createEmptySlots(count) {
-  return Array.from({ length: count }, () => ({ uid: makeUid(), templateId: '' }))
-}
-
-function readStoredJson(key, fallback) {
-  try {
-    const raw = window.localStorage.getItem(key)
-    return raw ? JSON.parse(raw) : fallback
-  } catch {
-    return fallback
-  }
-}
-
-function writeStoredJson(key, value) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // Ignore storage quota or private-mode restrictions.
-  }
-}
-
-function measureImageFile(file) {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file)
-    const img = new Image()
-    img.onload = () => {
-      const width = img.naturalWidth || 0
-      const height = img.naturalHeight || 0
-      resolve({
-        id: makeUid(),
-        url,
-        name: file.name || 'photo.jpg',
-        width,
-        height,
-        lowRes: width > 0 && height > 0 && (width < 600 || height < 600),
-      })
-    }
-    img.onerror = () => {
-      resolve({
-        id: makeUid(),
-        url,
-        name: file.name || 'photo.jpg',
-        width: 0,
-        height: 0,
-        lowRes: false,
-      })
-    }
-    img.src = url
-  })
-}
-
-function generateTestOrderId() {
-  const now = new Date()
-  const yy = String(now.getFullYear()).slice(-2)
-  const mm = String(now.getMonth() + 1).padStart(2, '0')
-  const dd = String(now.getDate()).padStart(2, '0')
-  const suffix = String(Math.floor(10 + Math.random() * 90))
-  return `PB-MIX-${yy}${mm}${dd}-${suffix}`
-}
+import {
+  DRAFT_STORAGE_KEY,
+  LANG_STORAGE_KEY,
+  buildCustomMagazineSections,
+  buildFlipbookPages,
+  collectPreviewCustomFields,
+  createPhotoEntry,
+  loadInitialMixDraft,
+  makeUid,
+  normalizeSpreadSlot,
+  readStoredJson,
+  writeStoredJson,
+} from './mixHelpers'
+import MixHeader from './components/MixHeader'
+import MixTemplateStep from './components/MixTemplateStep'
+import MixPreviewStep from './components/MixPreviewStep'
+import MixOrderStep from './components/MixOrderStep'
+import MixOrderConfirmation from './components/MixOrderConfirmation'
+import MixTemplatePickerDrawer from './components/MixTemplatePickerDrawer'
 
 export default function MixMagazinePage() {
-  const [lang, setLang] = useState(() => {
-    const saved = readStoredJson(LANG_STORAGE_KEY, 'en')
-    return saved === 'bn' ? 'bn' : 'en'
-  })
+  const [lang, setLang] = useState(() => (readStoredJson(LANG_STORAGE_KEY, 'en') === 'bn' ? 'bn' : 'en'))
   const copy = MIX_COPY[lang]
 
-  const initialDraft = useMemo(() => {
-    const saved = readStoredJson(DRAFT_STORAGE_KEY, null)
-    if (saved && Array.isArray(saved.slots) && saved.slots.length >= MIX_MIN_PAGES && saved.slots.length <= MIX_MAX_PAGES) {
-      return {
-        pageCount: saved.slots.length,
-        slots: saved.slots.map((s) => ({
-          uid: s?.uid || makeUid(),
-          templateId: s?.templateId && MIX_PAGE_BY_ID[s.templateId] ? s.templateId : '',
-        })),
-        textsBySlot: saved.textsBySlot && typeof saved.textsBySlot === 'object' ? saved.textsBySlot : {},
-        customer: {
-          name: saved.customer?.name || '',
-          whatsapp: saved.customer?.whatsapp || '',
-          notes: saved.customer?.notes || '',
-        },
+  const [adminTemplates, setAdminTemplates] = useState([])
+  const [templatesLoading, setTemplatesLoading] = useState(true)
+  const [builderConfig, setBuilderConfig] = useState(DEFAULT_MAGAZINE_BUILDER_CONFIG)
+  const [orderSettings, setOrderSettings] = useState(null)
+
+  useEffect(() => {
+    let mounted = true
+    const loadTemplates = () => {
+      Promise.all([
+        magazineTemplatesApi.list().catch(() => []),
+        magazineBuilderConfigApi.get().catch(() => DEFAULT_MAGAZINE_BUILDER_CONFIG),
+        getOrderSettings().catch(() => null),
+      ])
+        .then(([items, cfg, settings]) => {
+          if (!mounted) return
+          if (Array.isArray(items)) setAdminTemplates(items)
+          if (cfg) setBuilderConfig(cfg)
+          if (settings) setOrderSettings(settings)
+        })
+        .finally(() => {
+          if (mounted) setTemplatesLoading(false)
+        })
+    }
+    loadTemplates()
+    const onStorage = (event) => {
+      if (!event.key || event.key.includes('magazineTemplates') || event.key.includes('magazineBuilderConfig')) {
+        loadTemplates()
       }
     }
-    return {
-      pageCount: MIX_MIN_PAGES,
-      slots: createEmptySlots(MIX_MIN_PAGES),
-      textsBySlot: {},
-      customer: { name: '', whatsapp: '', notes: '' },
+    window.addEventListener('storage', onStorage)
+    return () => {
+      mounted = false
+      window.removeEventListener('storage', onStorage)
     }
   }, [])
 
-  const [step, setStep] = useState('mix') // 'mix' | 'design' | 'review' | 'done'
+  // Strictly Admin-driven active template catalog (zero hardcoded/dummy fallbacks).
+  const catalog = useMemo(() => {
+    const converted = adminTemplates.map(toBuilderTemplate).filter((tpl) => tpl.active)
+    const front = converted.filter((tpl) => tpl.role === 'front')
+    const spread = converted.filter((tpl) => tpl.role === 'spread')
+    const single = converted.filter((tpl) => tpl.role === 'single')
+    const back = converted.filter((tpl) => tpl.role === 'back')
+    const byId = Object.fromEntries([...front, ...spread, ...single, ...back].map((tpl) => [tpl.id, tpl]))
+    return { front, spread, single, back, byId }
+  }, [adminTemplates])
+
+  const initialDraft = useMemo(() => loadInitialMixDraft(), [])
+  const [step, setStep] = useState('mix') // 'mix' | 'preview' | 'order' | 'done'
   const [pageCount, setPageCount] = useState(initialDraft.pageCount)
-  const [slots, setSlots] = useState(initialDraft.slots)
+  const [frontSlot, setFrontSlot] = useState(initialDraft.frontSlot)
+  const [spreadSlots, setSpreadSlots] = useState(initialDraft.spreadSlots)
+  const [backSlot, setBackSlot] = useState(initialDraft.backSlot)
   const [textsBySlot, setTextsBySlot] = useState(initialDraft.textsBySlot)
   const [photosBySlot, setPhotosBySlot] = useState({})
   const [customer, setCustomer] = useState(initialDraft.customer)
 
-  const [pickerSlotIndex, setPickerSlotIndex] = useState(null)
+  const [pickerTarget, setPickerTarget] = useState(null)
   const [filterMagId, setFilterMagId] = useState('all')
-  const [flashSlotIndex, setFlashSlotIndex] = useState(null)
+  const [flashTargetKey, setFlashTargetKey] = useState('')
   const [shrinkArmed, setShrinkArmed] = useState(false)
   const [toast, setToast] = useState('')
-  const [selectedEditorSlot, setSelectedEditorSlot] = useState(null) // { slotUid, photoSlotId }
-  const [movingFrom, setMovingFrom] = useState(null) // { slotKey, photoSlotId }
   const [orderId, setOrderId] = useState('')
+  const [confirmedOrder, setConfirmedOrder] = useState(null)
+  const [submittingOrder, setSubmittingOrder] = useState(false)
+  const [submitError, setSubmitError] = useState('')
   const [showWaPreview, setShowWaPreview] = useState(false)
 
-  const singleFileInputRef = useRef(null)
-  const pendingUploadTargetRef = useRef(null)
   const toastTimerRef = useRef(null)
   const shrinkTimerRef = useRef(null)
   const createdUrlsRef = useRef(new Set())
@@ -156,1120 +140,815 @@ export default function MixMagazinePage() {
     toastTimerRef.current = window.setTimeout(() => setToast(''), 2800)
   }, [])
 
-  useEffect(() => {
-    writeStoredJson(LANG_STORAGE_KEY, lang)
-  }, [lang])
+  useEffect(() => writeStoredJson(LANG_STORAGE_KEY, lang), [lang])
 
   useEffect(() => {
-    writeStoredJson(DRAFT_STORAGE_KEY, { pageCount, slots, textsBySlot, customer })
-  }, [pageCount, slots, textsBySlot, customer])
+    writeStoredJson(DRAFT_STORAGE_KEY, {
+      version: 2,
+      pageCount,
+      frontSlot,
+      spreadSlots,
+      backSlot,
+      textsBySlot,
+      customer,
+    })
+  }, [pageCount, frontSlot, spreadSlots, backSlot, textsBySlot, customer])
 
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
-      if (shrinkTimerRef.current) window.clearTimeout(shrinkTimerRef.current)
-      for (const url of createdUrlsRef.current) URL.revokeObjectURL?.(url)
-      createdUrlsRef.current.clear()
-    }
+  useEffect(() => () => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current)
+    if (shrinkTimerRef.current) window.clearTimeout(shrinkTimerRef.current)
+    for (const url of createdUrlsRef.current) URL.revokeObjectURL?.(url)
+    createdUrlsRef.current.clear()
   }, [])
 
   useEffect(() => {
-    if (pickerSlotIndex === null) return undefined
+    if (!pickerTarget) return undefined
     const onKeyDown = (event) => {
-      if (event.key === 'Escape') setPickerSlotIndex(null)
+      if (event.key === 'Escape') setPickerTarget(null)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [pickerSlotIndex])
+  }, [pickerTarget])
 
+  const getTemplate = useCallback(
+    (id, expectedRole) => {
+      if (!id) return null
+      const tpl = catalog.byId[id] || null
+      if (!tpl || (expectedRole && tpl.role !== expectedRole)) return null
+      return tpl
+    },
+    [catalog.byId],
+  )
+
+  const isSpreadSlotComplete = useCallback(
+    (slot) => {
+      if (!slot) return false
+      if (slot.mode === 'single-pair') {
+        return Boolean(getTemplate(slot.leftTemplateId, 'single') && getTemplate(slot.rightTemplateId, 'single'))
+      }
+      return Boolean(getTemplate(slot.templateId, 'spread'))
+    },
+    [getTemplate],
+  )
+
+  const chosenPagesInSpreadSlot = useCallback(
+    (slot) => {
+      if (!slot) return 0
+      if (slot.mode === 'single-pair') {
+        return (getTemplate(slot.leftTemplateId, 'single') ? 1 : 0) + (getTemplate(slot.rightTemplateId, 'single') ? 1 : 0)
+      }
+      return getTemplate(slot.templateId, 'spread') ? 2 : 0
+    },
+    [getTemplate],
+  )
+
+  const structure = useMemo(() => buildPageStructure(pageCount), [pageCount])
   const price = priceForMixPages(pageCount)
+  const effectiveSettings = useMemo(
+    () => ({
+      insideDhakaCharge: Number(orderSettings?.insideDhakaCharge ?? orderSettings?.delivery?.insideDhaka ?? 70),
+      outsideDhakaCharge: Number(orderSettings?.outsideDhakaCharge ?? orderSettings?.delivery?.outsideDhaka ?? 120),
+      cutoffHour: Number(orderSettings?.cutoffHour ?? 18),
+      rushRules: typeof orderSettings?.rushRules === 'string' ? orderSettings.rushRules : '1 | 100\n2 | 50',
+    }),
+    [orderSettings],
+  )
+  const insideDeliveryFee = effectiveSettings.insideDhakaCharge
+  const outsideDeliveryFee = effectiveSettings.outsideDhakaCharge
+  const deliveryCharge = customer.area === 'outside' ? outsideDeliveryFee : insideDeliveryFee
+  const minDeliveryDate = useMemo(() => {
+    const base = fromISO(orderingDay(new Date(), effectiveSettings.cutoffHour))
+    base.setDate(base.getDate() + earliestDays(customer.area))
+    return toISO(base)
+  }, [customer.area, effectiveSettings.cutoffHour])
+  const dateStatus = useMemo(
+    () => (customer.deliveryDate ? checkDate(customer.deliveryDate, customer.area, effectiveSettings) : null),
+    [customer.deliveryDate, customer.area, effectiveSettings],
+  )
+  const rushCharge = dateStatus?.allowed ? dateStatus.rush : 0
+  const rushHelpText = useMemo(() => rushSentence(effectiveSettings, formatPrice), [effectiveSettings])
+  const grandTotal = price + deliveryCharge + rushCharge
   const nextTierPrice = pageCount < MIX_MAX_PAGES ? priceForMixPages(pageCount + MIX_PAGE_STEP) : null
 
-  const slotLabel = useCallback(
-    (index, total = slots.length) => {
-      if (index === 0) return copy.frontCover
-      if (index === total - 1) return copy.backCover
-      return copy.pageN(index + 1)
-    },
-    [copy, slots.length],
+  const filledSpreadsCount = useMemo(
+    () => spreadSlots.filter((slot) => isSpreadSlotComplete(slot)).length,
+    [spreadSlots, isSpreadSlotComplete],
   )
+  const chosenPagesCount =
+    (getTemplate(frontSlot.templateId, 'front') ? 1 : 0) +
+    spreadSlots.reduce((sum, slot) => sum + chosenPagesInSpreadSlot(slot), 0) +
+    (getTemplate(backSlot.templateId, 'back') ? 1 : 0)
+  const completionPct = pageCount > 0 ? Math.round((chosenPagesCount / pageCount) * 100) : 0
 
-  const chosenCount = useMemo(() => slots.filter((slot) => Boolean(slot.templateId)).length, [slots])
-  const usedTemplateIds = useMemo(() => new Set(slots.map((s) => s.templateId).filter(Boolean)), [slots])
-
-  const totalPhotosNeeded = useMemo(
+  const usedTemplateIds = useMemo(
     () =>
-      slots.reduce((sum, slot) => {
-        const page = MIX_PAGE_BY_ID[slot.templateId]
-        return sum + (page?.photoSlots?.length || 0)
-      }, 0),
-    [slots],
-  )
-
-  const uploadedPhotosCount = useMemo(
-    () =>
-      slots.reduce((sum, slot) => {
-        const page = MIX_PAGE_BY_ID[slot.templateId]
-        if (!page) return sum
-        const slotPhotos = photosBySlot[slot.uid] || {}
-        return sum + page.photoSlots.filter((ps) => Boolean(slotPhotos[ps.id])).length
-      }, 0),
-    [slots, photosBySlot],
-  )
-
-  const handleIncreasePages = () => {
-    if (pageCount >= MIX_MAX_PAGES) return
-    setShrinkArmed(false)
-    const nextCount = Math.min(MIX_MAX_PAGES, pageCount + MIX_PAGE_STEP)
-    const added = createEmptySlots(nextCount - pageCount)
-    setSlots((current) => {
-      if (current.length < 2) return [...current, ...added]
-      const back = current[current.length - 1]
-      return [...current.slice(0, -1), ...added, back]
-    })
-    setPageCount(nextCount)
-  }
-
-  const handleDecreasePages = () => {
-    if (pageCount <= MIX_MIN_PAGES) return
-    const removeStart = slots.length - 1 - MIX_PAGE_STEP
-    const removedSlice = slots.slice(removeStart, slots.length - 1)
-    const hasFilled = removedSlice.some((slot) => Boolean(slot.templateId))
-
-    if (hasFilled && !shrinkArmed) {
-      setShrinkArmed(true)
-      showToast(copy.shrinkConfirm)
-      if (shrinkTimerRef.current) window.clearTimeout(shrinkTimerRef.current)
-      shrinkTimerRef.current = window.setTimeout(() => setShrinkArmed(false), 4000)
-      return
-    }
-
-    setShrinkArmed(false)
-    const nextCount = Math.max(MIX_MIN_PAGES, pageCount - MIX_PAGE_STEP)
-    setSlots((current) => {
-      const back = current[current.length - 1]
-      return [...current.slice(0, current.length - 1 - MIX_PAGE_STEP), back]
-    })
-    setPageCount(nextCount)
-  }
-
-  const moveInnerSlot = (index, direction) => {
-    const target = index + direction
-    if (index <= 0 || index >= slots.length - 1) return
-    if (target <= 0 || target >= slots.length - 1) return
-    setSlots((current) => {
-      const next = [...current]
-      const temp = next[index]
-      next[index] = next[target]
-      next[target] = temp
-      return next
-    })
-  }
-
-  const clearSlot = (index) => {
-    setSlots((current) => current.map((slot, idx) => (idx === index ? { ...slot, templateId: '' } : slot)))
-  }
-
-  const openPickerForSlot = (index) => {
-    setFilterMagId('all')
-    setPickerSlotIndex(index)
-  }
-
-  const pickerRole = useMemo(() => {
-    if (pickerSlotIndex === null) return 'inner'
-    if (pickerSlotIndex === 0) return 'front'
-    if (pickerSlotIndex === slots.length - 1) return 'back'
-    return 'inner'
-  }, [pickerSlotIndex, slots.length])
-
-  const pickerPages = useMemo(
-    () =>
-      MIX_TEMPLATE_PAGES.filter(
-        (page) => page.role === pickerRole && (filterMagId === 'all' || page.magazineId === filterMagId),
+      new Set(
+        [
+          frontSlot.templateId,
+          ...spreadSlots.flatMap((s) => (s.mode === 'single-pair' ? [s.leftTemplateId, s.rightTemplateId] : [s.templateId])),
+          backSlot.templateId,
+        ].filter((id) => Boolean(id && catalog.byId[id])),
       ),
-    [pickerRole, filterMagId],
+    [frontSlot.templateId, spreadSlots, backSlot.templateId, catalog.byId],
   )
 
-  const assignTemplateToPickerSlot = (templateId) => {
-    if (pickerSlotIndex === null) return
-    const currentIdx = pickerSlotIndex
-    const updated = slots.map((slot, idx) => (idx === currentIdx ? { ...slot, templateId } : slot))
-    setSlots(updated)
-
-    if (currentIdx === 0) {
-      showToast(copy.addedToFront)
-      setPickerSlotIndex(null)
-      return
-    }
-    if (currentIdx === updated.length - 1) {
-      showToast(copy.addedToBack)
-      setPickerSlotIndex(null)
-      return
-    }
-
-    showToast(copy.addedToPage(currentIdx + 1))
-
-    // Auto-advance to the next empty inner slot for rapid multi-page picking.
-    let nextEmpty = -1
-    for (let i = currentIdx + 1; i < updated.length - 1; i += 1) {
-      if (!updated[i].templateId) {
-        nextEmpty = i
-        break
+  const uploadedPhotosCount = useMemo(() => {
+    let count = getTemplate(frontSlot.templateId, 'front') ? (photosBySlot[frontSlot.uid] || []).length : 0
+    for (const slot of spreadSlots) {
+      if (slot.mode === 'single-pair') {
+        if (getTemplate(slot.leftTemplateId, 'single')) count += (photosBySlot[`${slot.uid}-L`] || []).length
+        if (getTemplate(slot.rightTemplateId, 'single')) count += (photosBySlot[`${slot.uid}-R`] || []).length
+      } else if (getTemplate(slot.templateId, 'spread')) {
+        count += (photosBySlot[slot.uid] || []).length
       }
     }
-    if (nextEmpty === -1) {
-      for (let i = 1; i < currentIdx; i += 1) {
-        if (!updated[i].templateId) {
-          nextEmpty = i
-          break
+    if (getTemplate(backSlot.templateId, 'back')) count += (photosBySlot[backSlot.uid] || []).length
+    return count
+  }, [frontSlot, spreadSlots, backSlot, photosBySlot, getTemplate])
+
+  const setExactPageCount = (targetCount) => {
+    const nextCount = normalizePageCount(targetCount)
+    if (nextCount === pageCount) return
+    const nextSpreadTotal = spreadCountForPages(nextCount)
+    if (nextSpreadTotal < spreadSlots.length) {
+      const hasFilled = spreadSlots.slice(nextSpreadTotal).some((slot) => chosenPagesInSpreadSlot(slot) > 0)
+      if (hasFilled && !shrinkArmed) {
+        setShrinkArmed(true)
+        showToast(copy.shrinkConfirm)
+        if (shrinkTimerRef.current) window.clearTimeout(shrinkTimerRef.current)
+        shrinkTimerRef.current = window.setTimeout(() => setShrinkArmed(false), 4000)
+        return
+      }
+    }
+    setShrinkArmed(false)
+    setSpreadSlots((current) => resizeSpreadSlots(current, nextCount, makeUid).map(normalizeSpreadSlot))
+    setPageCount(nextCount)
+    setPickerTarget((current) =>
+      (current?.type === 'spread' || current?.type === 'single') && current.spreadIndex >= nextSpreadTotal ? null : current,
+    )
+  }
+
+  const swapPairPages = (spreadIndex) => {
+    const slot = spreadSlots[spreadIndex]
+    if (!slot || slot.mode !== 'single-pair') return
+    setSpreadSlots((current) =>
+      current.map((s, idx) =>
+        idx === spreadIndex ? { ...s, leftTemplateId: s.rightTemplateId, rightTemplateId: s.leftTemplateId } : s,
+      ),
+    )
+    const leftKey = `${slot.uid}-L`
+    const rightKey = `${slot.uid}-R`
+    setPhotosBySlot((current) => ({ ...current, [leftKey]: current[rightKey] || [], [rightKey]: current[leftKey] || [] }))
+    setTextsBySlot((current) => ({ ...current, [leftKey]: current[rightKey] || {}, [rightKey]: current[leftKey] || {} }))
+  }
+
+  const openPicker = (target) => {
+    setFilterMagId('all')
+    setPickerTarget(target)
+  }
+
+  const pickerSourceTemplates = useMemo(() => {
+    if (!pickerTarget) return []
+    if (pickerTarget.type === 'front') return catalog.front
+    if (pickerTarget.type === 'back') return catalog.back
+    if (pickerTarget.type === 'single') return catalog.single
+    return catalog.spread
+  }, [pickerTarget, catalog])
+
+  const pickerThemes = useMemo(() => {
+    const seen = new Map()
+    pickerSourceTemplates.forEach((tpl) => {
+      if (!tpl.magazineId || seen.has(tpl.magazineId)) return
+      seen.set(tpl.magazineId, {
+        id: tpl.magazineId,
+        name: tpl.magazineName || tpl.categoryLabel || 'Custom',
+        nameBn: tpl.magazineNameBn || tpl.magazineName || 'কাস্টম',
+        palette: tpl.palette || { accent: '#512E30' },
+      })
+    })
+    return [...seen.values()]
+  }, [pickerSourceTemplates])
+
+  const pickerTemplates = useMemo(
+    () => (pickerTarget ? pickerSourceTemplates.filter((tpl) => filterMagId === 'all' || tpl.magazineId === filterMagId) : []),
+    [pickerTarget, pickerSourceTemplates, filterMagId],
+  )
+
+  const isTemplateUsedElsewhere = useCallback(
+    (templateId, target) => {
+      if (!templateId || !target) return false
+      if (target.type !== 'front' && frontSlot.templateId === templateId) return true
+      if (target.type !== 'back' && backSlot.templateId === templateId) return true
+      for (let i = 0; i < spreadSlots.length; i += 1) {
+        const s = spreadSlots[i]
+        if (!s) continue
+        if (s.mode === 'single-pair') {
+          if (!(target.type === 'single' && target.spreadIndex === i && target.side === 'left') && s.leftTemplateId === templateId) return true
+          if (!(target.type === 'single' && target.spreadIndex === i && target.side === 'right') && s.rightTemplateId === templateId) return true
+        } else if (!(target.type === 'spread' && target.spreadIndex === i) && s.templateId === templateId) {
+          return true
         }
       }
+      return false
+    },
+    [frontSlot.templateId, backSlot.templateId, spreadSlots],
+  )
+
+  const assignTemplateToPicker = (templateId) => {
+    if (!pickerTarget) return
+    const template = catalog.byId[templateId]
+    const spec = pickerTarget.type === 'spread' || pickerTarget.type === 'single' ? structure.spreads[pickerTarget.spreadIndex] : null
+    const singlePageNum = pickerTarget.type === 'single' && spec ? (pickerTarget.side === 'left' ? spec.leftPage : spec.rightPage) : undefined
+    const targetSpec =
+      pickerTarget.type === 'front'
+        ? { type: 'front', pageNumber: 1, totalPages: pageCount }
+        : pickerTarget.type === 'back'
+          ? { type: 'back', pageNumber: pageCount, totalPages: pageCount }
+          : pickerTarget.type === 'single'
+            ? { type: 'single', pageNumber: singlePageNum, totalPages: pageCount }
+            : { type: 'spread', leftPage: spec?.leftPage, rightPage: spec?.rightPage, totalPages: pageCount }
+
+    if (!canPlaceTemplateAt(template, targetSpec)) {
+      showToast(copy.invalidPlacement)
+      return
+    }
+    if (!builderConfig.allowDuplicateTemplates && isTemplateUsedElsewhere(template.id, pickerTarget)) {
+      showToast(lang === 'bn' ? 'এই টেমপ্লেটটি অন্য সেকশনে ইতিমধ্যে ব্যবহার করা হয়েছে।' : 'This template is already used in another section.')
+      return
     }
 
-    if (nextEmpty !== -1) {
-      setPickerSlotIndex(nextEmpty)
-    } else {
-      setPickerSlotIndex(null)
+    if (pickerTarget.type === 'front') {
+      setFrontSlot((cur) => ({ ...cur, templateId: template.id }))
+      showToast(copy.addedToFront)
+      setPickerTarget(null)
+      return
     }
+    if (pickerTarget.type === 'back') {
+      setBackSlot((cur) => ({ ...cur, templateId: template.id }))
+      showToast(copy.addedToBack(pageCount))
+      setPickerTarget(null)
+      return
+    }
+    if (pickerTarget.type === 'single') {
+      const idx = pickerTarget.spreadIndex
+      const field = pickerTarget.side === 'left' ? 'leftTemplateId' : 'rightTemplateId'
+      const updatedSpreads = spreadSlots.map((slot, i) =>
+        i === idx ? { ...slot, mode: 'single-pair', templateId: '', [field]: template.id } : slot,
+      )
+      setSpreadSlots(updatedSpreads)
+      showToast(lang === 'bn' ? `পেজ ${singlePageNum}-এ সিঙ্গেল টেমপ্লেট বসানো হয়েছে ✓` : `Added to Page ${singlePageNum} ✓`)
+      const flatTargets = []
+      updatedSpreads.forEach((s, sIdx) => {
+        if (s.mode === 'spread' && getTemplate(s.templateId, 'spread')) return
+        flatTargets.push({ spreadIndex: sIdx, side: 'left', filled: Boolean(getTemplate(s.leftTemplateId, 'single')) })
+        flatTargets.push({ spreadIndex: sIdx, side: 'right', filled: Boolean(getTemplate(s.rightTemplateId, 'single')) })
+      })
+      const currentPos = flatTargets.findIndex((item) => item.spreadIndex === idx && item.side === pickerTarget.side)
+      const nextTarget =
+        flatTargets.find((item, i) => i > currentPos && !item.filled) ||
+        flatTargets.find((item, i) => i < currentPos && !item.filled)
+      setPickerTarget(nextTarget ? { type: 'single', spreadIndex: nextTarget.spreadIndex, side: nextTarget.side } : null)
+      return
+    }
+
+    const idx = pickerTarget.spreadIndex
+    const updatedSpreads = spreadSlots.map((slot, i) =>
+      i === idx ? { ...slot, mode: 'spread', templateId: template.id, leftTemplateId: '', rightTemplateId: '' } : slot,
+    )
+    setSpreadSlots(updatedSpreads)
+    showToast(copy.addedToSpread(spec.leftPage, spec.rightPage))
+    let nextEmpty = updatedSpreads.findIndex((s, i) => i > idx && !isSpreadSlotComplete(s))
+    if (nextEmpty === -1) nextEmpty = updatedSpreads.findIndex((s, i) => i < idx && !isSpreadSlotComplete(s))
+    setPickerTarget(nextEmpty !== -1 ? { type: 'spread', spreadIndex: nextEmpty } : null)
   }
 
   const handleQuickFillSample = () => {
-    const fronts = MIX_TEMPLATE_PAGES.filter((p) => p.role === 'front')
-    const inners = MIX_TEMPLATE_PAGES.filter((p) => p.role === 'inner')
-    const backs = MIX_TEMPLATE_PAGES.filter((p) => p.role === 'back')
-    setSlots((current) =>
-      current.map((slot, index) => {
-        if (slot.templateId) return slot
-        if (index === 0) return { ...slot, templateId: fronts[0].id }
-        if (index === current.length - 1) return { ...slot, templateId: backs[0].id }
-        return { ...slot, templateId: inners[(index - 1) % inners.length].id }
-      }),
-    )
+    const firstFront = catalog.front[0]
+    const firstBack = catalog.back[0]
+    const hasInside = catalog.spread.length > 0 || catalog.single.length > 0
+    if (!firstFront && !firstBack && !hasInside) {
+      showToast(
+        lang === 'bn'
+          ? 'আগে Admin Panel → Magazine templates থেকে টেমপ্লেট আপলোড করুন।'
+          : 'Upload active templates in Admin → Magazine templates first.',
+      )
+      return
+    }
+    if (firstFront) setFrontSlot((cur) => (getTemplate(cur.templateId, 'front') ? cur : { ...cur, templateId: firstFront.id }))
+    if (hasInside) {
+      setSpreadSlots((current) =>
+        current.map((slot, index) => {
+          if (isSpreadSlotComplete(slot)) return slot
+          if ((slot.mode === 'single-pair' || catalog.spread.length === 0) && catalog.single.length > 0) {
+            return {
+              ...slot,
+              mode: 'single-pair',
+              templateId: '',
+              leftTemplateId: getTemplate(slot.leftTemplateId, 'single') ? slot.leftTemplateId : catalog.single[index % catalog.single.length].id,
+              rightTemplateId: getTemplate(slot.rightTemplateId, 'single')
+                ? slot.rightTemplateId
+                : catalog.single[(index + 1) % catalog.single.length].id,
+            }
+          }
+          if (catalog.spread.length > 0) {
+            return { ...slot, mode: 'spread', templateId: catalog.spread[index % catalog.spread.length].id }
+          }
+          return slot
+        }),
+      )
+    }
+    if (firstBack) setBackSlot((cur) => (getTemplate(cur.templateId, 'back') ? cur : { ...cur, templateId: firstBack.id }))
     showToast(copy.sampleFilled)
   }
 
   const handleClearAllSlots = () => {
-    setSlots((current) => current.map((slot) => ({ ...slot, templateId: '' })))
+    setFrontSlot((cur) => ({ ...cur, templateId: '' }))
+    setSpreadSlots((current) =>
+      current.map((slot) => ({ ...slot, mode: 'spread', templateId: '', leftTemplateId: '', rightTemplateId: '' })),
+    )
+    setBackSlot((cur) => ({ ...cur, templateId: '' }))
     setPhotosBySlot({})
     setTextsBySlot({})
     setShrinkArmed(false)
   }
 
-  const handleContinueToPhotos = () => {
-    const firstEmptyIndex = slots.findIndex((slot) => !slot.templateId)
-    if (firstEmptyIndex !== -1) {
-      setFlashSlotIndex(firstEmptyIndex)
-      showToast(copy.fillMissingToast(slotLabel(firstEmptyIndex)))
-      const node = document.getElementById(`mix-slot-${firstEmptyIndex}`)
-      node?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
-      window.setTimeout(() => setFlashSlotIndex((cur) => (cur === firstEmptyIndex ? null : cur)), 1800)
-      return
+  const flashMissingSlot = (key, elementId, message) => {
+    setFlashTargetKey(key)
+    showToast(message)
+    document.getElementById(elementId)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+    window.setTimeout(() => setFlashTargetKey((cur) => (cur === key ? '' : cur)), 1800)
+  }
+
+  const handleContinueToPreview = () => {
+    if (!getTemplate(frontSlot.templateId, 'front')) {
+      return flashMissingSlot('front', 'mix-slot-front', copy.fillMissingToast(`${copy.frontCover} (${copy.pageN(1)})`))
     }
-    setSelectedEditorSlot(null)
-    setMovingFrom(null)
-    setStep('design')
+    const emptySpreadIdx = spreadSlots.findIndex((slot) => !isSpreadSlotComplete(slot))
+    if (emptySpreadIdx !== -1) {
+      const spec = structure.spreads[emptySpreadIdx]
+      const key = `spread-${emptySpreadIdx}`
+      return flashMissingSlot(key, `mix-${key}`, copy.fillMissingToast(copy.connectedSpreadTitle(spec.spreadNumber, spec.leftPage, spec.rightPage)))
+    }
+    if (!getTemplate(backSlot.templateId, 'back')) {
+      return flashMissingSlot('back', 'mix-slot-back', copy.fillMissingToast(`${copy.backCover} (${copy.pageN(pageCount)})`))
+    }
+    setSubmitError('')
+    setStep('preview')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const handleSingleFileChange = async (event) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    const target = pendingUploadTargetRef.current
-    if (!file || !target) return
-    const measured = await measureImageFile(file)
-    createdUrlsRef.current.add(measured.url)
-    setPhotosBySlot((current) => ({
-      ...current,
-      [target.slotUid]: { ...(current[target.slotUid] || {}), [target.photoSlotId]: measured },
-    }))
-    setSelectedEditorSlot(null)
+  const handleDeliveryAreaChange = (nextArea) => {
+    setCustomer((cur) => {
+      let nextDate = cur.deliveryDate || ''
+      if (nextDate && !checkDate(nextDate, nextArea, effectiveSettings).allowed) {
+        nextDate = ''
+        showToast(
+          lang === 'bn'
+            ? 'ডেলিভারি এরিয়া পরিবর্তনের কারণে নতুন ডেলিভারি তারিখ বেছে নিন।'
+            : 'Please pick a new delivery date for this delivery area.',
+        )
+      }
+      return { ...cur, area: nextArea, deliveryDate: nextDate }
+    })
   }
 
-  const handleBulkUpload = async (event) => {
-    const files = Array.from(event.target.files || [])
-    event.target.value = ''
+  const handleAddSectionPhotos = (slotUid, fileList) => {
+    const files = Array.from(fileList || [])
     if (!files.length) return
+    const entries = files.map(createPhotoEntry)
+    entries.forEach((entry) => {
+      if (entry.url) createdUrlsRef.current.add(entry.url)
+    })
+    setPhotosBySlot((current) => ({ ...current, [slotUid]: [...(current[slotUid] || []), ...entries] }))
 
-    const emptyTargets = []
-    for (const slot of slots) {
-      const page = MIX_PAGE_BY_ID[slot.templateId]
-      if (!page) continue
-      const existing = photosBySlot[slot.uid] || {}
-      for (const ps of page.photoSlots) {
-        if (!existing[ps.id]) emptyTargets.push({ slotUid: slot.uid, photoSlotId: ps.id })
+    entries.forEach((entry) => {
+      if (!entry.url || typeof Image === 'undefined') return
+      const img = new Image()
+      img.onload = () => {
+        const width = img.naturalWidth || 0
+        const height = img.naturalHeight || 0
+        const lowRes = width > 0 && height > 0 && (width < 600 || height < 600)
+        if (!width && !height) return
+        setPhotosBySlot((current) => {
+          const list = current[slotUid]
+          if (!Array.isArray(list)) return current
+          return { ...current, [slotUid]: list.map((p) => (p.id === entry.id ? { ...p, width, height, lowRes } : p)) }
+        })
       }
-    }
-
-    if (!emptyTargets.length) {
-      showToast(lang === 'bn' ? 'সব ছবির ঘর পূর্ণ আছে' : 'All photo slots are already filled')
-      return
-    }
-
-    const filesToUse = files.slice(0, emptyTargets.length)
-    const measuredList = await Promise.all(filesToUse.map(measureImageFile))
-    measuredList.forEach((m) => createdUrlsRef.current.add(m.url))
-
-    setPhotosBySlot((current) => {
-      const next = { ...current }
-      measuredList.forEach((photo, idx) => {
-        const target = emptyTargets[idx]
-        next[target.slotUid] = { ...(next[target.slotUid] || {}), [target.photoSlotId]: photo }
-      })
-      return next
+      img.src = entry.url
     })
 
     showToast(
-      lang === 'bn'
-        ? `${measuredList.length}টি ছবি বসানো হয়েছে ✓`
-        : `Placed ${measuredList.length} photo${measuredList.length === 1 ? '' : 's'} ✓`,
+      lang === 'bn' ? `${entries.length}টি ছবি যুক্ত হয়েছে ✓` : `Added ${entries.length} photo${entries.length === 1 ? '' : 's'} ✓`,
     )
   }
 
-  const handleEditorPhotoSlotClick = (slotUid, photoSlotId) => {
-    if (movingFrom) {
-      if (movingFrom.slotKey === slotUid && movingFrom.photoSlotId === photoSlotId) {
-        setMovingFrom(null)
-        return
-      }
-      setPhotosBySlot((current) => {
-        const next = { ...current }
-        const sourceMap = { ...(next[movingFrom.slotKey] || {}) }
-        const targetMap = movingFrom.slotKey === slotUid ? sourceMap : { ...(next[slotUid] || {}) }
-        const sourcePhoto = sourceMap[movingFrom.photoSlotId]
-        const targetPhoto = targetMap[photoSlotId]
-
-        if (targetPhoto) {
-          sourceMap[movingFrom.photoSlotId] = targetPhoto
-        } else {
-          delete sourceMap[movingFrom.photoSlotId]
-        }
-        if (sourcePhoto) {
-          targetMap[photoSlotId] = sourcePhoto
-        }
-        next[movingFrom.slotKey] = sourceMap
-        next[slotUid] = targetMap
-        return next
-      })
-      setMovingFrom(null)
-      setSelectedEditorSlot(null)
-      showToast(lang === 'bn' ? 'ছবি সরানো হয়েছে ✓' : 'Photo moved ✓')
-      return
-    }
-
-    const existing = photosBySlot[slotUid]?.[photoSlotId]
-    if (!existing) {
-      pendingUploadTargetRef.current = { slotUid, photoSlotId }
-      singleFileInputRef.current?.click()
-      return
-    }
-
-    setSelectedEditorSlot((current) =>
-      current?.slotUid === slotUid && current?.photoSlotId === photoSlotId ? null : { slotUid, photoSlotId },
-    )
-  }
-
-  const removeSlotPhoto = (slotUid, photoSlotId) => {
-    setPhotosBySlot((current) => {
-      const slotMap = { ...(current[slotUid] || {}) }
-      delete slotMap[photoSlotId]
-      return { ...current, [slotUid]: slotMap }
-    })
-    setSelectedEditorSlot(null)
+  const handleRemoveSectionPhoto = (slotUid, photoId) => {
+    setPhotosBySlot((current) => ({ ...current, [slotUid]: (current[slotUid] || []).filter((p) => p.id !== photoId) }))
   }
 
   const updateSlotText = (slotUid, textSlotId, value) => {
-    setTextsBySlot((current) => ({
-      ...current,
-      [slotUid]: { ...(current[slotUid] || {}), [textSlotId]: value },
-    }))
+    setTextsBySlot((current) => ({ ...current, [slotUid]: { ...(current[slotUid] || {}), [textSlotId]: value } }))
   }
 
-  const spreads = useMemo(() => {
-    const groups = []
-    if (!slots.length) return groups
-    groups.push({ key: 'front', type: 'single', label: copy.frontCover, items: [{ slot: slots[0], index: 0 }] })
-    for (let i = 1; i < slots.length - 1; i += 2) {
-      const pair = [{ slot: slots[i], index: i }]
-      if (i + 1 < slots.length - 1) pair.push({ slot: slots[i + 1], index: i + 1 })
-      const label = pair.length === 2 ? copy.spreadLabel(i + 1, i + 2) : copy.pageN(i + 1)
-      groups.push({ key: `spread-${i}`, type: 'spread', label, items: pair })
-    }
-    if (slots.length > 1) {
-      const lastIdx = slots.length - 1
-      groups.push({ key: 'back', type: 'single', label: copy.backCover, items: [{ slot: slots[lastIdx], index: lastIdx }] })
-    }
-    return groups
-  }, [slots, copy])
+  const flipbookPages = useMemo(
+    () => buildFlipbookPages({ frontSlot, spreadSlots, backSlot, textsBySlot, getTemplate }),
+    [frontSlot, spreadSlots, backSlot, textsBySlot, getTemplate],
+  )
 
-  const handleGoToReview = () => {
+  const previewCustomFieldEntries = useMemo(
+    () => collectPreviewCustomFields({ frontSlot, spreadSlots, backSlot, spreads: structure.spreads, pageCount, copy, getTemplate }),
+    [frontSlot, spreadSlots, backSlot, structure.spreads, pageCount, copy, getTemplate],
+  )
+
+  const handleConfirmOrder = async () => {
+    if (submittingOrder) return
     if (!customer.name.trim() || !customer.whatsapp.trim()) {
-      showToast(copy.fillContactToast)
+      setSubmitError(copy.fillContactToast)
       document.getElementById('mix-customer-details')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
       return
     }
-    setMovingFrom(null)
-    setSelectedEditorSlot(null)
-    setStep('review')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
-  }
+    if (!customer.deliveryDate || !dateStatus?.allowed) {
+      setSubmitError(
+        lang === 'bn'
+          ? 'অনুগ্রহ করে ডেলিভারি তারিখ (কবে লাগবে) নির্বাচন করুন।'
+          : 'Please choose when you need delivery (delivery date).',
+      )
+      document.getElementById('mix-delivery-date')?.scrollIntoView?.({ behavior: 'smooth', block: 'center' })
+      return
+    }
+    setSubmittingOrder(true)
+    setSubmitError('')
 
-  const handleSubmitTestOrder = () => {
-    setOrderId(generateTestOrderId())
-    setShowWaPreview(false)
-    setStep('done')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    try {
+      const sections = buildCustomMagazineSections({
+        frontSlot,
+        spreadSlots,
+        backSlot,
+        spreads: structure.spreads,
+        pageCount,
+        textsBySlot,
+        photosBySlot,
+        getTemplate,
+      })
+      const frontSection = sections.find((s) => s.sectionType === 'front')
+
+      const collectedPhotos = []
+      const pushSlotPhotos = (slotUid, positionTag) => {
+        ;(photosBySlot[slotUid] || []).forEach((photo) => {
+          if (photo?.name) collectedPhotos.push({ ...photo, positionTag })
+        })
+      }
+      pushSlotPhotos(frontSlot.uid, 'Page 1')
+      structure.spreads.forEach((spec) => {
+        const slot = spreadSlots[spec.spreadIndex]
+        if (!slot) return
+        if (slot.mode === 'single-pair') {
+          pushSlotPhotos(`${slot.uid}-L`, `Page ${spec.leftPage}`)
+          pushSlotPhotos(`${slot.uid}-R`, `Page ${spec.rightPage}`)
+        } else {
+          pushSlotPhotos(slot.uid, `Pages ${spec.leftPage}-${spec.rightPage}`)
+        }
+      })
+      pushSlotPhotos(backSlot.uid, `Page ${pageCount}`)
+
+      let savedPhotoFiles = collectedPhotos.map((p) => ({
+        id: p.id,
+        name: `[${p.positionTag}] ${p.name}`,
+        position: p.positionTag,
+      }))
+
+      const uploadableFiles = collectedPhotos.map((p) => p.file).filter(Boolean)
+      if (uploadableFiles.length > 0 && (!firebaseConfigured || auth?.currentUser)) {
+        const storeKey = `custom-mag-${Date.now()}`
+        const { added } = photoStore.add(storeKey, uploadableFiles, { allowDuplicates: true })
+        if (added.length > 0) {
+          try {
+            await photoStore.flush([storeKey])
+            savedPhotoFiles = photoStore.list(storeKey).map((p, idx) => ({
+              id: p.id,
+              name: collectedPhotos[idx]?.positionTag ? `[${collectedPhotos[idx].positionTag}] ${p.name}` : p.name,
+              size: p.size,
+              type: p.type,
+              ...(p.storageKey ? { storageKey: p.storageKey } : {}),
+            }))
+          } catch {
+            // Keep metadata fallback so order confirmation never loses template/page/Name/Notes data.
+          }
+        }
+      }
+
+      const deliveryAreaLabel = customer.area === 'outside' ? 'Outside Dhaka' : 'Inside Dhaka'
+      const formattedDeliveryDate = longDate(customer.deliveryDate)
+      const details = [
+        { label: 'Magazine Type', value: 'Build Your Own Magazine (4-Page Fold)' },
+        { label: 'Pages', value: `${pageCount} Pages` },
+        { label: 'Needed by', value: formattedDeliveryDate },
+        ...sections.map((section) => {
+          const extras = []
+          if (section.nameValue) extras.push(`${section.nameLabel}: ${section.nameValue}`)
+          if (section.notesValue) extras.push(`${section.notesLabel}: ${section.notesValue}`)
+          if (section.photoCount > 0) extras.push(`${section.photoCount} photo${section.photoCount === 1 ? '' : 's'}`)
+          return {
+            label: section.positionLabel,
+            value: extras.length ? `${section.templateName} (${extras.join(' · ')})` : section.templateName,
+          }
+        }),
+      ]
+      const cleanSections = sections.map(({ slotUid: _slotUid, ...rest }) => rest)
+
+      const saved = await ordersApi.placeCustomMagazine({
+        source: 'build-own-magazine',
+        status: 'New',
+        delivery: `${deliveryAreaLabel} · ${formattedDeliveryDate}`,
+        customer: {
+          name: customer.name.trim(),
+          phone: customer.whatsapp.trim(),
+          whatsapp: customer.whatsapp.trim(),
+          address: (customer.address || '').trim(),
+          area: customer.area === 'outside' ? 'outside' : 'inside',
+        },
+        deliveryInfo: {
+          area: customer.area === 'outside' ? 'outside' : 'inside',
+          locationLabel: deliveryAreaLabel,
+          label: deliveryAreaLabel,
+          date: customer.deliveryDate,
+          charge: deliveryCharge,
+          rushCharge,
+          address: (customer.address || '').trim(),
+        },
+        subtotal: price,
+        magazineTotal: price,
+        deliveryCharge,
+        rushCharge,
+        total: grandTotal,
+        notes: (customer.notes || '').trim(),
+        items: [
+          {
+            kind: 'magazine',
+            id: 'build-own-magazine',
+            name: `Build Your Own Magazine (${pageCount} Pages)`,
+            image: frontSection?.image || '',
+            optionId: `custom-${pageCount}p`,
+            optionLabel: `A4 · ${pageCount} Pages · Build Your Own`,
+            price,
+            qty: 1,
+            meta: {
+              format: 'A4',
+              pages: pageCount,
+              spreadCount: structure.spreads.length,
+              photos: savedPhotoFiles.length,
+              customBuilder: true,
+              allowDuplicateTemplates: builderConfig.allowDuplicateTemplates,
+            },
+            details,
+            customMagazine: {
+              pageCount,
+              foldSize: 4,
+              allowDuplicateTemplates: builderConfig.allowDuplicateTemplates,
+              sections: cleanSections,
+            },
+            note: (customer.notes || '').trim(),
+            photos: { count: savedPhotoFiles.length, files: savedPhotoFiles },
+          },
+        ],
+      })
+
+      setConfirmedOrder(saved)
+      setOrderId(saved.id)
+      setShowWaPreview(false)
+      setStep('done')
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : lang === 'bn'
+            ? 'অর্ডার সেভ করা যায়নি। আবার চেষ্টা করুন।'
+            : 'Could not save your order. Please try again.',
+      )
+    } finally {
+      setSubmittingOrder(false)
+    }
   }
 
   const handleResetNewMix = () => {
-    setPageCount(MIX_MIN_PAGES)
-    setSlots(createEmptySlots(MIX_MIN_PAGES))
+    const fresh = createInitialSlots(MIX_DEFAULT_PAGES, makeUid)
+    setPageCount(fresh.pageCount)
+    setFrontSlot(fresh.frontSlot)
+    setSpreadSlots(fresh.spreadSlots.map(normalizeSpreadSlot))
+    setBackSlot(fresh.backSlot)
     setTextsBySlot({})
     setPhotosBySlot({})
-    setCustomer({ name: '', whatsapp: '', notes: '' })
+    setCustomer({ name: '', whatsapp: '', address: '', area: 'inside', deliveryDate: '', notes: '' })
     setOrderId('')
+    setConfirmedOrder(null)
+    setSubmitError('')
     setShowWaPreview(false)
     setStep('mix')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const whatsappSummaryText = `Hi PittyBloom! Test Mix Magazine Order\nOrder ID: ${orderId}\nPages: ${pageCount}\nPhotos placed: ${uploadedPhotosCount}/${totalPhotosNeeded}\nPrice: ৳${price}\nName: ${customer.name}\nWhatsApp: ${customer.whatsapp}`
+  const customFieldSummaryLines = previewCustomFieldEntries
+    .flatMap(({ slotUid, template, positionLabel }) =>
+      template.customFields
+        .map((field) => {
+          const val = String(textsBySlot[slotUid]?.[field.id] || '').trim()
+          return val ? `${positionLabel} (${template.title}) - ${field.label}: ${val}` : ''
+        })
+        .filter(Boolean),
+    )
+    .join('\n')
+
+  const whatsappSummaryText = `Hi PittyBloom! Build Your Own Magazine Order\nOrder ID: ${orderId}\nPages: ${pageCount}\nPhotos uploaded: ${uploadedPhotosCount}\nDelivery Date: ${customer.deliveryDate ? longDate(customer.deliveryDate) : 'Not set'}\nMagazine: ৳${price} + Delivery (${customer.area === 'outside' ? 'Outside Dhaka' : 'Inside Dhaka'}): ৳${deliveryCharge}${rushCharge > 0 ? ` + Rush: ৳${rushCharge}` : ''}\nTotal: ৳${grandTotal}\nName: ${customer.name}\nWhatsApp: ${customer.whatsapp}${customer.address ? `\nAddress: ${customer.address}` : ''}${customFieldSummaryLines ? `\n\nTemplate details:\n${customFieldSummaryLines}` : ''}`
+
+  const stepIndex = step === 'mix' ? 0 : step === 'preview' ? 1 : 2
+  const stageLabels =
+    lang === 'bn'
+      ? ['পেজ ও টেমপ্লেট', 'ম্যাগাজিন প্রিভিউ', 'ছবি ও অর্ডার']
+      : ['Pages & templates', 'Magazine preview', 'Photos & order']
 
   return (
-    <div className="min-h-dvh bg-cream text-ink">
-      <input
-        ref={singleFileInputRef}
-        type="file"
-        accept="image/*"
-        className="sr-only"
-        onChange={handleSingleFileChange}
+    <div className="min-h-dvh bg-[#FAF5F6] text-ink">
+      <MixHeader
+        step={step}
+        stepIndex={stepIndex}
+        stageLabels={stageLabels}
+        copy={copy}
+        onToggleLang={() => setLang((current) => (current === 'en' ? 'bn' : 'en'))}
       />
 
-      {/* Sticky Top Header */}
-      <header className="sticky top-0 z-30 border-b border-sand bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-[960px] items-center justify-between gap-3 px-3 sm:h-16 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="font-serif text-lg font-bold tracking-tight text-brand sm:text-xl">PittyBloom</span>
-            <span className="text-mist">·</span>
-            <span className="truncate text-xs font-medium text-ink/65 sm:text-sm">{copy.brandSub}</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setLang((current) => (current === 'en' ? 'bn' : 'en'))}
-            className="inline-flex min-h-9 shrink-0 items-center rounded-full border border-sand bg-cream px-3.5 text-xs font-semibold text-brand transition hover:border-brand hover:bg-white"
-          >
-            {copy.langSwitch}
-          </button>
-        </div>
-      </header>
-
-      <div role="main" className="mx-auto max-w-[960px] px-3 pb-32 pt-5 sm:px-6 sm:pb-36 sm:pt-8">
-        {/* ================= STEP 1: MIX PAGE PICKER ================= */}
+      <div role="main" className="mx-auto max-w-[1220px] px-3 pb-36 pt-5 sm:px-6 sm:pb-40 sm:pt-8">
         {step === 'mix' && (
-          <div className="space-y-4 sm:space-y-5">
-            <div>
-              <h1 className="font-serif text-3xl font-semibold tracking-tight text-brand sm:text-4xl">
-                {copy.pageTitle}
-              </h1>
-              <p className="mt-1.5 text-sm leading-6 text-ink/65">{copy.lead}</p>
-            </div>
-
-            {/* Page Count & Price Card */}
-            <section className="flex items-center justify-between gap-4 rounded-2xl border border-sand bg-white p-4 shadow-sm sm:p-5">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink/55">{copy.pagesLabel}</p>
-                <div className="mt-2 flex items-center gap-3">
-                  <button
-                    type="button"
-                    aria-label="Decrease pages"
-                    disabled={pageCount <= MIX_MIN_PAGES}
-                    onClick={handleDecreasePages}
-                    className={`grid size-9 place-items-center rounded-full border transition sm:size-10 ${
-                      shrinkArmed
-                        ? 'border-brand bg-brand text-white'
-                        : 'border-sand bg-white text-ink hover:border-brand hover:bg-cream hover:text-brand'
-                    } disabled:cursor-not-allowed disabled:opacity-35`}
-                  >
-                    <Minus size={16} />
-                  </button>
-                  <span data-testid="mix-page-count" className="min-w-8 text-center font-serif text-2xl font-bold text-ink sm:text-[28px]">
-                    {pageCount}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Increase pages"
-                    disabled={pageCount >= MIX_MAX_PAGES}
-                    onClick={handleIncreasePages}
-                    className="grid size-9 place-items-center rounded-full border border-sand bg-white text-ink transition hover:border-brand hover:bg-cream hover:text-brand disabled:cursor-not-allowed disabled:opacity-35 sm:size-10"
-                  >
-                    <Plus size={16} />
-                  </button>
-                </div>
-                <p className="mt-1.5 text-xs text-ink/55">
-                  {nextTierPrice ? copy.nextTier(nextTierPrice) : copy.maxTier}
-                </p>
-              </div>
-
-              <div className="text-right">
-                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink/55">{copy.priceLabel}</p>
-                <p data-testid="mix-price" className="mt-1 font-serif text-2xl font-bold text-brand sm:text-[32px]">
-                  ৳{price}
-                </p>
-              </div>
-            </section>
-
-            {/* 3-Step Quick Guide Card */}
-            <section className="rounded-2xl border border-sand bg-white p-4 shadow-sm sm:p-5">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <ol className="space-y-2 text-xs leading-5 text-ink/75 sm:text-sm">
-                  {[copy.guide1, copy.guide2, copy.guide3].map((line, idx) => (
-                    <li key={idx} className="flex items-start gap-2.5">
-                      <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-cream text-[11px] font-bold text-brand ring-1 ring-sand">
-                        {idx + 1}
-                      </span>
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ol>
-
-                <div className="flex shrink-0 items-center gap-2 pt-1 sm:pt-0">
-                  <button
-                    type="button"
-                    onClick={handleQuickFillSample}
-                    className="inline-flex min-h-8 items-center gap-1 rounded-full border border-brand/25 bg-cream px-3 text-[11px] font-semibold text-brand transition hover:border-brand hover:bg-sand/60"
-                  >
-                    <Sparkles size={12} /> {copy.fillSample}
-                  </button>
-                  {chosenCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleClearAllSlots}
-                      className="inline-flex min-h-8 items-center gap-1 rounded-full border border-sand bg-white px-2.5 text-[11px] font-medium text-ink/60 transition hover:border-red-300 hover:text-red-700"
-                    >
-                      <RotateCcw size={11} /> {copy.clearAll}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            {/* Page Slot Grid (3-col mobile, 6-col desktop) */}
-            <section aria-label="Magazine page slots">
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3 md:grid-cols-6">
-                {slots.map((slot, index) => {
-                  const isFront = index === 0
-                  const isBack = index === slots.length - 1
-                  const isInner = !isFront && !isBack
-                  const page = slot.templateId ? MIX_PAGE_BY_ID[slot.templateId] : null
-                  const label = slotLabel(index)
-                  const emptyPrompt = isFront ? copy.chooseFront : isBack ? copy.chooseBack : copy.chooseInner
-                  const photoCount = page?.photoSlots?.length || 0
-                  const isFlashing = flashSlotIndex === index
-
-                  return (
-                    <div
-                      key={slot.uid}
-                      id={`mix-slot-${index}`}
-                      className={`flex flex-col overflow-hidden rounded-xl border bg-white transition ${
-                        isFlashing
-                          ? 'border-brand ring-2 ring-brand ring-offset-2 ring-offset-cream'
-                          : page
-                            ? 'border-brand/30 shadow-xs'
-                            : 'border-sand'
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => openPickerForSlot(index)}
-                        aria-label={page ? `${label}: ${page.title}` : `${label}: ${emptyPrompt}`}
-                        className="group relative block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
-                      >
-                        {page ? (
-                          <div className="relative">
-                            <PageArtwork page={page} compact />
-                            <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-0.5 rounded-full bg-brand-dark/85 px-1.5 py-0.5 text-[9px] font-semibold text-white backdrop-blur-xs">
-                              {photoCount > 0 ? (
-                                <>
-                                  {photoCount} <Camera size={9} />
-                                </>
-                              ) : (
-                                copy.textBadge
-                              )}
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="flex aspect-[1/1.4142] w-full flex-col items-center justify-center p-2">
-                            <div className="flex size-full flex-col items-center justify-center rounded-lg border-[1.5px] border-dashed border-brand/35 bg-cream px-1.5 text-center transition group-hover:border-brand group-hover:bg-sand/60">
-                              <span className="grid size-7 place-items-center rounded-full bg-brand text-white shadow-xs transition group-hover:scale-105 sm:size-8">
-                                <Plus size={15} />
-                              </span>
-                              <span className="mt-2 text-[10px] font-semibold leading-tight text-brand sm:text-[11px]">
-                                {emptyPrompt}
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                      </button>
-
-                      <div className="flex flex-1 flex-col justify-between border-t border-sand px-1.5 py-1.5 sm:px-2">
-                        <div className="min-w-0">
-                          <p className="truncate text-[11px] font-semibold text-ink">{label}</p>
-                          {page && (
-                            <p className="truncate text-[10px] text-ink/55">
-                              {lang === 'bn' ? page.magazineNameBn : page.magazineName} · p{page.pageNumber}
-                            </p>
-                          )}
-                        </div>
-
-                        {page && (
-                          <div className="mt-1.5 flex items-center justify-between gap-1 border-t border-sand/80 pt-1">
-                            {isInner ? (
-                              <div className="flex items-center gap-0.5">
-                                <button
-                                  type="button"
-                                  aria-label={`Move ${label} earlier`}
-                                  disabled={index <= 1}
-                                  onClick={() => moveInnerSlot(index, -1)}
-                                  className="grid size-6 place-items-center rounded bg-cream text-brand transition hover:bg-sand disabled:opacity-30"
-                                >
-                                  <ChevronLeft size={13} />
-                                </button>
-                                <button
-                                  type="button"
-                                  aria-label={`Move ${label} later`}
-                                  disabled={index >= slots.length - 2}
-                                  onClick={() => moveInnerSlot(index, 1)}
-                                  className="grid size-6 place-items-center rounded bg-cream text-brand transition hover:bg-sand disabled:opacity-30"
-                                >
-                                  <ChevronRight size={13} />
-                                </button>
-                              </div>
-                            ) : (
-                              <span />
-                            )}
-
-                            <button
-                              type="button"
-                              aria-label={`Remove ${label}`}
-                              onClick={() => clearSlot(index)}
-                              className="grid size-6 place-items-center rounded text-ink/45 transition hover:bg-red-50 hover:text-red-700"
-                            >
-                              <X size={13} />
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            </section>
-          </div>
+          <MixTemplateStep
+            lang={lang}
+            copy={copy}
+            pageCount={pageCount}
+            price={price}
+            nextTierPrice={nextTierPrice}
+            shrinkArmed={shrinkArmed}
+            structure={structure}
+            frontSlot={frontSlot}
+            spreadSlots={spreadSlots}
+            backSlot={backSlot}
+            textsBySlot={textsBySlot}
+            chosenPagesCount={chosenPagesCount}
+            filledSpreadsCount={filledSpreadsCount}
+            completionPct={completionPct}
+            flashTargetKey={flashTargetKey}
+            getTemplate={getTemplate}
+            isSpreadSlotComplete={isSpreadSlotComplete}
+            onQuickFillSample={handleQuickFillSample}
+            onClearAllSlots={handleClearAllSlots}
+            onOpenPicker={openPicker}
+            onClearCover={(type) =>
+              type === 'front' ? setFrontSlot((c) => ({ ...c, templateId: '' })) : setBackSlot((c) => ({ ...c, templateId: '' }))
+            }
+            onSetSpreadMode={(spreadIndex, nextMode) =>
+              setSpreadSlots((current) => current.map((slot, idx) => (idx === spreadIndex ? { ...slot, mode: nextMode } : slot)))
+            }
+            onClearSinglePage={(spreadIndex, side) =>
+              setSpreadSlots((cur) =>
+                cur.map((s, idx) =>
+                  idx === spreadIndex ? { ...s, [side === 'left' ? 'leftTemplateId' : 'rightTemplateId']: '' } : s,
+                ),
+              )
+            }
+            onClearSpreadSlot={(spreadIndex) =>
+              setSpreadSlots((cur) =>
+                cur.map((s, idx) =>
+                  idx === spreadIndex ? { ...s, mode: 'spread', templateId: '', leftTemplateId: '', rightTemplateId: '' } : s,
+                ),
+              )
+            }
+            onSwapPairPages={swapPairPages}
+            onMoveSpread={(spreadIndex, direction) => {
+              const target = spreadIndex + direction
+              if (target < 0 || target >= spreadSlots.length) return
+              setSpreadSlots((current) => reorderSpreadSlots(current, spreadIndex, target))
+            }}
+            onChangeText={updateSlotText}
+            onIncreasePages={() => pageCount < MIX_MAX_PAGES && setExactPageCount(pageCount + MIX_PAGE_STEP)}
+            onDecreasePages={() => pageCount > MIX_MIN_PAGES && setExactPageCount(pageCount - MIX_PAGE_STEP)}
+            onSetExactPageCount={setExactPageCount}
+            onContinueToPreview={handleContinueToPreview}
+          />
         )}
 
-        {/* ================= STEP 2: ADD PHOTOS & TEXTS ================= */}
-        {step === 'design' && (
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setStep('mix')
-                  window.scrollTo({ top: 0, behavior: 'smooth' })
-                }}
-                className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-sand bg-white px-3.5 text-xs font-semibold text-brand transition hover:border-brand hover:bg-cream"
-              >
-                <ArrowLeft size={14} /> {copy.changePages}
-              </button>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-brand ring-1 ring-sand">
-                <Camera size={13} /> {copy.photosAdded(uploadedPhotosCount, totalPhotosNeeded)}
-              </span>
-            </div>
-
-            <div>
-              <h1 className="font-serif text-2xl font-semibold text-brand sm:text-3xl">{copy.step2Title}</h1>
-              <p className="mt-1 text-xs leading-5 text-ink/65 sm:text-sm">{copy.step2Lead}</p>
-            </div>
-
-            {/* Bulk Photo Upload Card */}
-            <label className="flex cursor-pointer items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed border-brand/35 bg-white px-4 py-3.5 text-sm font-semibold text-brand transition hover:border-brand hover:bg-sand/40">
-              <ImagePlus size={18} />
-              <span>{copy.bulkUpload}</span>
-              <input type="file" accept="image/*" multiple className="sr-only" onChange={handleBulkUpload} />
-            </label>
-
-            {/* Move / Swap Banner */}
-            {movingFrom && (
-              <div className="sticky top-16 z-20 flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-950 shadow-sm">
-                <span className="flex items-center gap-2">
-                  <ArrowRightLeft size={14} className="shrink-0 text-amber-700" />
-                  {copy.movingHint}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setMovingFrom(null)}
-                  className="shrink-0 rounded-full bg-white px-2.5 py-1 font-semibold text-amber-900 ring-1 ring-amber-300"
-                >
-                  {copy.cancelMove}
-                </button>
-              </div>
-            )}
-
-            {/* Spread-Based Visual Editor */}
-            <div className="space-y-5">
-              {spreads.map((group) => (
-                <section
-                  key={group.key}
-                  className="rounded-2xl border border-sand bg-white p-3.5 shadow-sm sm:p-5"
-                >
-                  <h2 className="mb-3 text-xs font-semibold uppercase tracking-[0.12em] text-brand/70">
-                    {group.label}
-                  </h2>
-
-                  <div
-                    className={
-                      group.type === 'single'
-                        ? 'mx-auto max-w-[360px]'
-                        : 'grid gap-4 md:grid-cols-2'
-                    }
-                  >
-                    {group.items.map(({ slot, index }) => {
-                      const page = MIX_PAGE_BY_ID[slot.templateId]
-                      if (!page) return null
-                      const slotPhotos = photosBySlot[slot.uid] || {}
-                      const slotTexts = textsBySlot[slot.uid] || {}
-                      const isThisPageSelected = selectedEditorSlot?.slotUid === slot.uid
-                      const activePhotoSlotId = isThisPageSelected ? selectedEditorSlot.photoSlotId : ''
-
-                      return (
-                        <div key={slot.uid} className="flex flex-col gap-3 rounded-xl border border-sand bg-cream/60 p-2.5 sm:p-3.5">
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className="font-semibold text-ink">{slotLabel(index)}</span>
-                            <span className="truncate text-[11px] text-ink/55">
-                              {lang === 'bn' ? page.magazineNameBn : page.magazineName} · p{page.pageNumber}
-                            </span>
-                          </div>
-
-                          <div className="overflow-hidden rounded-lg border border-sand shadow-xs">
-                            <PageArtwork
-                              page={page}
-                              photos={slotPhotos}
-                              texts={slotTexts}
-                              interactive
-                              slotKey={slot.uid}
-                              selectedPhotoSlotId={activePhotoSlotId}
-                              movingFrom={movingFrom}
-                              tapHint={copy.tapToAddPhoto}
-                              lowResLabel={copy.lowRes}
-                              onPhotoSlotClick={(photoSlotId) => handleEditorPhotoSlotClick(slot.uid, photoSlotId)}
-                            />
-                          </div>
-
-                          {/* Selected Photo Action Bar */}
-                          {isThisPageSelected && activePhotoSlotId && slotPhotos[activePhotoSlotId] && (
-                            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-sand bg-white p-2 text-xs">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  pendingUploadTargetRef.current = { slotUid: slot.uid, photoSlotId: activePhotoSlotId }
-                                  singleFileInputRef.current?.click()
-                                }}
-                                className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-cream px-2.5 font-semibold text-brand hover:bg-sand"
-                              >
-                                <RefreshCw size={12} /> {copy.replacePhoto}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setMovingFrom({ slotKey: slot.uid, photoSlotId: activePhotoSlotId })
-                                  setSelectedEditorSlot(null)
-                                }}
-                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-sand bg-white px-2.5 font-semibold text-ink/80 hover:border-brand hover:text-brand"
-                              >
-                                <ArrowRightLeft size={12} /> {copy.moveSwap}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeSlotPhoto(slot.uid, activePhotoSlotId)}
-                                className="ml-auto inline-flex min-h-8 items-center gap-1 rounded-lg px-2.5 font-semibold text-red-700 hover:bg-red-50"
-                              >
-                                <Trash2 size={12} /> {copy.removePhoto}
-                              </button>
-                            </div>
-                          )}
-
-                          {/* Per-Page Text Inputs */}
-                          {page.textSlots?.length > 0 && (
-                            <div className="space-y-2 pt-0.5">
-                              {page.textSlots.map((ts) => (
-                                <label key={ts.id} className="block">
-                                  <span className="mb-1 block text-[11px] font-medium text-ink/65">
-                                    {lang === 'bn' ? ts.labelBn : ts.label}
-                                  </span>
-                                  {ts.style === 'letter' ? (
-                                    <textarea
-                                      rows={3}
-                                      value={slotTexts[ts.id] || ''}
-                                      placeholder={lang === 'bn' ? ts.placeholderBn : ts.placeholder}
-                                      onChange={(event) => updateSlotText(slot.uid, ts.id, event.target.value)}
-                                      className="w-full rounded-lg border border-sand bg-white px-3 py-2 text-xs text-ink placeholder:text-ink/35 focus:border-brand focus:outline-none sm:text-sm"
-                                    />
-                                  ) : (
-                                    <input
-                                      type="text"
-                                      value={slotTexts[ts.id] || ''}
-                                      placeholder={lang === 'bn' ? ts.placeholderBn : ts.placeholder}
-                                      onChange={(event) => updateSlotText(slot.uid, ts.id, event.target.value)}
-                                      className="w-full rounded-lg border border-sand bg-white px-3 py-2 text-xs text-ink placeholder:text-ink/35 focus:border-brand focus:outline-none sm:text-sm"
-                                    />
-                                  )}
-                                </label>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                </section>
-              ))}
-            </div>
-
-            {/* Customer Details Card */}
-            <section
-              id="mix-customer-details"
-              className="rounded-2xl border border-sand bg-white p-4 shadow-sm sm:p-5"
-            >
-              <h2 className="font-serif text-xl font-semibold text-brand">{copy.customerTitle}</h2>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-ink/75">
-                    {copy.fullName} <span className="text-brand">*</span>
-                  </span>
-                  <input
-                    type="text"
-                    value={customer.name}
-                    placeholder={copy.fullNamePlaceholder}
-                    onChange={(event) => setCustomer((c) => ({ ...c, name: event.target.value }))}
-                    className="w-full rounded-xl border border-sand bg-white px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:outline-none"
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-ink/75">
-                    {copy.whatsapp} <span className="text-brand">*</span>
-                  </span>
-                  <input
-                    type="tel"
-                    value={customer.whatsapp}
-                    placeholder={copy.whatsappPlaceholder}
-                    onChange={(event) => setCustomer((c) => ({ ...c, whatsapp: event.target.value }))}
-                    className="w-full rounded-xl border border-sand bg-white px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:outline-none"
-                  />
-                </label>
-                <label className="block sm:col-span-2">
-                  <span className="mb-1 block text-xs font-medium text-ink/75">{copy.notes}</span>
-                  <textarea
-                    rows={2}
-                    value={customer.notes}
-                    placeholder={copy.notesPlaceholder}
-                    onChange={(event) => setCustomer((c) => ({ ...c, notes: event.target.value }))}
-                    className="w-full rounded-xl border border-sand bg-white px-3.5 py-2.5 text-sm text-ink focus:border-brand focus:outline-none"
-                  />
-                </label>
-              </div>
-            </section>
-          </div>
+        {step === 'preview' && (
+          <MixPreviewStep
+            lang={lang}
+            copy={copy}
+            pageCount={pageCount}
+            price={price}
+            flipbookPages={flipbookPages}
+            structure={structure}
+            frontSlot={frontSlot}
+            spreadSlots={spreadSlots}
+            backSlot={backSlot}
+            textsBySlot={textsBySlot}
+            getTemplate={getTemplate}
+            onChangeText={updateSlotText}
+            onEditTemplates={() => {
+              setStep('mix')
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }}
+            onContinueToOrder={() => {
+              setSubmitError('')
+              setStep('order')
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }}
+          />
         )}
 
-        {/* ================= STEP 3: INTERACTIVE FLIPBOOK REVIEW ================= */}
-        {step === 'review' && (
-          <div className="space-y-5">
-            <button
-              type="button"
-              onClick={() => {
-                setStep('design')
-                window.scrollTo({ top: 0, behavior: 'smooth' })
-              }}
-              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-sand bg-white px-3.5 text-xs font-semibold text-brand transition hover:border-brand hover:bg-cream"
-            >
-              <ArrowLeft size={14} /> {copy.backToEdit}
-            </button>
-
-            <div>
-              <h1 className="font-serif text-2xl font-semibold text-brand sm:text-3xl">{copy.reviewTitle}</h1>
-              <p className="mt-1 text-xs leading-5 text-ink/65 sm:text-sm">{copy.reviewLead}</p>
-            </div>
-
-            <MixFlipbook
-              slots={slots}
-              pageById={MIX_PAGE_BY_ID}
-              photosBySlot={photosBySlot}
-              textsBySlot={textsBySlot}
-              copy={copy}
-            />
-
-            <section className="rounded-2xl border border-sand bg-white p-4 shadow-sm sm:p-5">
-              <h2 className="font-serif text-lg font-semibold text-brand">{copy.summaryTitle}</h2>
-              <dl className="mt-3 divide-y divide-sand text-sm">
-                <div className="flex justify-between py-2">
-                  <dt className="text-ink/60">{copy.pagesLabel}</dt>
-                  <dd className="font-semibold">{pageCount}</dd>
-                </div>
-                <div className="flex justify-between py-2">
-                  <dt className="text-ink/60">{copy.photosCount(totalPhotosNeeded)}</dt>
-                  <dd className="font-semibold">{uploadedPhotosCount} / {totalPhotosNeeded}</dd>
-                </div>
-                <div className="flex justify-between py-2">
-                  <dt className="text-ink/60">{copy.fullName}</dt>
-                  <dd className="font-semibold">{customer.name}</dd>
-                </div>
-                <div className="flex justify-between py-2">
-                  <dt className="text-ink/60">{copy.whatsapp}</dt>
-                  <dd className="font-semibold">{customer.whatsapp}</dd>
-                </div>
-                <div className="flex justify-between pt-3 text-base">
-                  <dt className="font-semibold">{copy.priceLabel}</dt>
-                  <dd className="font-serif text-xl font-bold text-brand">৳{price}</dd>
-                </div>
-              </dl>
-            </section>
-          </div>
+        {step === 'order' && (
+          <MixOrderStep
+            lang={lang}
+            copy={copy}
+            pageCount={pageCount}
+            price={price}
+            insideDeliveryFee={insideDeliveryFee}
+            outsideDeliveryFee={outsideDeliveryFee}
+            deliveryCharge={deliveryCharge}
+            minDeliveryDate={minDeliveryDate}
+            dateStatus={dateStatus}
+            rushCharge={rushCharge}
+            rushHelpText={rushHelpText}
+            grandTotal={grandTotal}
+            uploadedPhotosCount={uploadedPhotosCount}
+            structure={structure}
+            frontSlot={frontSlot}
+            spreadSlots={spreadSlots}
+            backSlot={backSlot}
+            photosBySlot={photosBySlot}
+            textsBySlot={textsBySlot}
+            customer={customer}
+            submittingOrder={submittingOrder}
+            submitError={submitError}
+            getTemplate={getTemplate}
+            onBackToPreview={() => {
+              setStep('preview')
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }}
+            onAddSectionPhotos={handleAddSectionPhotos}
+            onRemoveSectionPhoto={handleRemoveSectionPhoto}
+            onChangeText={updateSlotText}
+            onUpdateCustomer={(patch, clearError = false) => {
+              if (clearError) setSubmitError('')
+              setCustomer((c) => ({ ...c, ...patch }))
+            }}
+            onDeliveryAreaChange={handleDeliveryAreaChange}
+            onConfirmOrder={handleConfirmOrder}
+          />
         )}
 
-        {/* ================= STEP 4: CONFIRMATION ================= */}
         {step === 'done' && (
-          <div className="mx-auto max-w-lg rounded-3xl border border-sand bg-white p-6 text-center shadow-sm sm:p-8">
-            <span className="mx-auto grid size-14 place-items-center rounded-full bg-emerald-50 text-emerald-700">
-              <CheckCircle2 size={32} />
-            </span>
-            <h1 className="mt-4 font-serif text-2xl font-semibold text-brand sm:text-3xl">{copy.orderConfirmed}</h1>
-            <p className="mt-2 text-xs leading-5 text-ink/65 sm:text-sm">{copy.orderConfirmedNote}</p>
-
-            <div className="mt-5 rounded-2xl border border-sand bg-cream p-4 text-left text-sm">
-              <div className="flex items-center justify-between border-b border-sand pb-2.5">
-                <span className="text-xs text-ink/60">{copy.orderIdLabel}</span>
-                <strong className="font-mono text-ink">{orderId}</strong>
-              </div>
-              <div className="mt-2.5 flex items-center justify-between">
-                <span className="text-xs text-ink/60">{pageCount} pages · {uploadedPhotosCount}/{totalPhotosNeeded} photos</span>
-                <strong className="font-serif text-lg text-brand">৳{price}</strong>
-              </div>
-            </div>
-
-            <div className="mt-5 flex flex-col gap-2.5">
-              <button
-                type="button"
-                onClick={() => setShowWaPreview((v) => !v)}
-                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-brand px-5 text-sm font-semibold text-white shadow-xs transition hover:bg-brand-dark"
-              >
-                {copy.sendWhatsapp}
-              </button>
-              {showWaPreview && (
-                <pre className="whitespace-pre-wrap rounded-xl border border-sand bg-cream p-3 text-left text-xs text-ink/80">
-                  {whatsappSummaryText}
-                </pre>
-              )}
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setStep('design')}
-                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-sand bg-white px-4 text-xs font-semibold text-ink/80 hover:border-brand hover:text-brand"
-                >
-                  {copy.editThisOrder}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetNewMix}
-                  className="inline-flex min-h-11 items-center justify-center rounded-full border border-sand bg-white px-4 text-xs font-semibold text-brand hover:bg-cream"
-                >
-                  {copy.startAnother}
-                </button>
-              </div>
-            </div>
-          </div>
+          <MixOrderConfirmation
+            lang={lang}
+            copy={copy}
+            orderId={orderId}
+            customer={customer}
+            pageCount={pageCount}
+            uploadedPhotosCount={uploadedPhotosCount}
+            confirmedOrder={confirmedOrder}
+            grandTotal={grandTotal}
+            showWaPreview={showWaPreview}
+            whatsappSummaryText={whatsappSummaryText}
+            onToggleWaPreview={() => setShowWaPreview((v) => !v)}
+            onStartAnother={handleResetNewMix}
+          />
         )}
       </div>
 
-      {/* Floating Toast */}
       {toast && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 sm:bottom-28"
-        >
-          <span className="rounded-full bg-brand-dark px-4 py-2 text-xs font-medium text-white shadow-lg sm:text-sm">
+        <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4 sm:bottom-28">
+          <span className="animate-snackbar-in rounded-full bg-brand-dark px-4 py-2 text-xs font-medium text-white shadow-xl sm:text-sm">
             {toast}
           </span>
         </div>
       )}
 
-      {/* Sticky Bottom Summary & CTA Bar */}
-      {step !== 'done' && (
-        <div className="fixed inset-x-0 bottom-0 z-30 border-t border-sand bg-white/95 px-3 pb-[calc(env(safe-area-inset-bottom)+0.7rem)] pt-2.5 shadow-[0_-8px_24px_rgba(42,26,28,0.08)] backdrop-blur sm:px-6 sm:py-3">
-          <div className="mx-auto max-w-[960px]">
-            {step === 'mix' && (
-              <>
-                <p className="mb-2 text-center text-xs font-medium text-ink/70 sm:text-sm">
-                  {copy.pagesChosen(chosenCount, pageCount)} · {copy.photosCount(totalPhotosNeeded)} ·{' '}
-                  <strong className="text-brand">৳{price}</strong>
-                </p>
-                <button
-                  type="button"
-                  onClick={handleContinueToPhotos}
-                  className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark active:scale-[0.99]"
-                >
-                  <span>{copy.continueToPhotos}</span>
-                  <ArrowRight size={17} />
-                </button>
-              </>
-            )}
-
-            {step === 'design' && (
-              <>
-                <p className="mb-2 text-center text-xs font-medium text-ink/70 sm:text-sm">
-                  {copy.photosAdded(uploadedPhotosCount, totalPhotosNeeded)} ·{' '}
-                  <strong className="text-brand">৳{price}</strong>
-                </p>
-                <button
-                  type="button"
-                  onClick={handleGoToReview}
-                  className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark active:scale-[0.99]"
-                >
-                  <span>{copy.previewFlipbook}</span>
-                  <ArrowRight size={17} />
-                </button>
-              </>
-            )}
-
-            {step === 'review' && (
-              <button
-                type="button"
-                onClick={handleSubmitTestOrder}
-                className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark active:scale-[0.99]"
-              >
-                <Check size={17} />
-                <span>{copy.submitOrder}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ================= PAGE PICKER BOTTOM SHEET / MODAL ================= */}
-      {pickerSlotIndex !== null && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Page template picker"
-          className="fixed inset-0 z-50 bg-ink/50 backdrop-blur-[1px]"
-          onClick={() => setPickerSlotIndex(null)}
-        >
-          <div
-            onClick={(event) => event.stopPropagation()}
-            className="fixed inset-x-0 bottom-0 top-[6vh] flex flex-col overflow-hidden rounded-t-3xl bg-cream shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-[86vh] sm:w-[92vw] sm:max-w-[900px] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-3xl"
-          >
-            {/* Sheet Header */}
-            <div className="flex items-center justify-between gap-3 border-b border-sand bg-white px-4 py-3.5 sm:px-6">
-              <div className="min-w-0">
-                <h2 className="truncate font-serif text-lg font-semibold text-brand sm:text-xl">
-                  {pickerSlotIndex === 0
-                    ? copy.pickerFront
-                    : pickerSlotIndex === slots.length - 1
-                      ? copy.pickerBack
-                      : copy.pickerPage(pickerSlotIndex + 1)}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPickerSlotIndex(null)}
-                className="inline-flex min-h-9 shrink-0 items-center rounded-full bg-brand px-4 text-xs font-semibold text-white transition hover:bg-brand-dark"
-              >
-                {copy.done}
-              </button>
-            </div>
-
-            {/* Horizontal Magazine Filter Chips */}
-            <div className="border-b border-sand bg-white px-3 py-2.5 sm:px-6">
-              <div className="flex gap-1.5 overflow-x-auto pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => setFilterMagId('all')}
-                  className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                    filterMagId === 'all'
-                      ? 'bg-brand text-white'
-                      : 'border border-sand bg-cream text-ink/75 hover:border-brand hover:text-brand'
-                  }`}
-                >
-                  {copy.allMagazines}
-                </button>
-                {MIX_MAGAZINES.map((mag) => {
-                  const active = filterMagId === mag.id
-                  return (
-                    <button
-                      key={mag.id}
-                      type="button"
-                      onClick={() => setFilterMagId(mag.id)}
-                      className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                        active
-                          ? 'bg-brand text-white'
-                          : 'border border-sand bg-cream text-ink/75 hover:border-brand hover:text-brand'
-                      }`}
-                    >
-                      {lang === 'bn' ? mag.nameBn : mag.name}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-
-            {/* Filtered Page Thumbnails */}
-            <div className="flex-1 overflow-y-auto p-3 pb-8 sm:p-5">
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 sm:gap-3 md:grid-cols-6">
-                {pickerPages.map((page) => {
-                  const isUsed = usedTemplateIds.has(page.id)
-                  const photoCount = page.photoSlots?.length || 0
-                  return (
-                    <button
-                      key={page.id}
-                      type="button"
-                      onClick={() => assignTemplateToPickerSlot(page.id)}
-                      className={`group flex flex-col overflow-hidden rounded-xl border bg-white text-left transition hover:-translate-y-0.5 hover:shadow-md ${
-                        isUsed ? 'border-emerald-600 ring-2 ring-emerald-600/70' : 'border-sand'
-                      }`}
-                    >
-                      <div className="relative">
-                        <PageArtwork page={page} compact />
-                        {isUsed && (
-                          <span className="absolute left-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold text-white shadow-xs">
-                            <Check size={9} strokeWidth={3} /> {copy.used}
-                          </span>
-                        )}
-                        <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-0.5 rounded-full bg-brand-dark/85 px-1.5 py-0.5 text-[9px] font-semibold text-white">
-                          {photoCount > 0 ? (
-                            <>
-                              {photoCount} <Camera size={9} />
-                            </>
-                          ) : (
-                            copy.textBadge
-                          )}
-                        </span>
-                      </div>
-                      <div className="border-t border-sand px-1.5 py-1.5">
-                        <p className="truncate text-[10px] font-semibold text-ink">
-                          {lang === 'bn' ? page.magazineNameBn : page.magazineName}
-                        </p>
-                        <p className="truncate text-[9px] text-ink/55">
-                          {page.role === 'front' ? copy.frontCover : page.role === 'back' ? copy.backCover : `p${page.pageNumber}`}
-                        </p>
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <MixTemplatePickerDrawer
+        pickerTarget={pickerTarget}
+        lang={lang}
+        copy={copy}
+        pageCount={pageCount}
+        structure={structure}
+        spreadSlots={spreadSlots}
+        templatesLoading={templatesLoading}
+        pickerThemes={pickerThemes}
+        pickerTemplates={pickerTemplates}
+        filterMagId={filterMagId}
+        usedTemplateIds={usedTemplateIds}
+        allowDuplicateTemplates={builderConfig.allowDuplicateTemplates}
+        getTemplate={getTemplate}
+        isSpreadSlotComplete={isSpreadSlotComplete}
+        isTemplateUsedElsewhere={isTemplateUsedElsewhere}
+        onSelectTarget={setPickerTarget}
+        onChangeFilterMag={setFilterMagId}
+        onAssignTemplate={assignTemplateToPicker}
+        onClose={() => setPickerTarget(null)}
+      />
     </div>
   )
 }

@@ -3,8 +3,8 @@ import { AlertTriangle, CalendarDays, Check, Copy, Flame } from 'lucide-react'
 import { compactDate } from '../shared/utils/urgency'
 import { copyText } from './clipboard'
 
-// Small pieces shared by the Orders list, the order page and the summary dialog.
-export const STATUS_STYLE = {
+// Small pieces shared by Admin order lists, order details, and Dashboard.
+const STATUS_STYLE = {
   New: 'bg-blue-50 text-blue-700',
   Confirmed: 'bg-indigo-50 text-indigo-700',
   'In production': 'bg-amber-50 text-amber-700',
@@ -19,21 +19,21 @@ export function StatusBadge({ status }) {
   return <span className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${STATUS_STYLE[status] ?? 'bg-sand'}`}>{status}</span>
 }
 
-// "2 × A4 Magazine · 8 Pages, 1 × A5 Magazine · 4 Pages + 2 extras"
-export function orderSummary(order) {
-  const groups = []
-  order.items
-    .filter((i) => i.kind === 'magazine')
-    .forEach((i) => {
-      const label = i.optionLabel || i.name
-      const found = groups.find((g) => g.label === label && g.name === i.name)
-      if (found) found.qty += i.qty
-      else groups.push({ label, name: i.name, qty: i.qty })
-    })
-  const extras = order.items.filter((i) => i.kind === 'addon').map((i) => `${i.name}${i.qty > 1 ? ` x${i.qty}` : ''}`)
-  const others = order.items.filter((i) => i.kind !== 'magazine' && i.kind !== 'addon').map((i) => i.name)
-  const text = groups.map((g) => `${g.qty} × ${g.name} · ${g.label}`).join(', ')
-  return [text || 'No magazine', extras.length ? `+ ${extras.join(', ')}` : '', others.length ? `+ ${others.join(', ')}` : ''].filter(Boolean).join(' ')
+export function OrderStatusPill({ status }) {
+  const cfg = status === 'Shipped'
+    ? { bg: 'bg-[#E1E8EE] text-[#33495C]', dot: '#4F7491', label: 'Dispatched' }
+    : status === 'Delivered'
+      ? { bg: 'bg-[#E0EBDD] text-[#2F5230]', dot: '#4D8A4F', label: 'Completed' }
+      : status === 'Cancelled'
+        ? { bg: 'bg-[#ECE9E3] text-[#5E5A52]', dot: '#9A958A', label: 'Cancelled' }
+        : { bg: 'bg-[#F3E9CF] text-[#6B531A]', dot: '#B8892B', label: status === 'New' || status === 'Confirmed' || status === 'In production' ? 'Pending' : status }
+
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${cfg.bg}`}>
+      <span className="size-1.5 rounded-full" style={{ background: cfg.dot }} aria-hidden="true" />
+      {cfg.label}
+    </span>
+  )
 }
 
 export const LEVEL_STYLE = {

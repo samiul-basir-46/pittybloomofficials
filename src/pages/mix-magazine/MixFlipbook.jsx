@@ -1,19 +1,104 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Loader2 } from 'lucide-react'
 import { PageFlip } from 'page-flip'
-import { isIOS } from '../../shared/services/firebaseClient'
-import PageArtwork, { renderMixPageToDataUrl } from './PageArtwork'
+import PageArtwork from './PageArtwork'
 
-const MAX_PAGE_WIDTH = 460
-const renderScale = () => Math.min(Math.max(window.devicePixelRatio || 1, 2), isIOS ? 2 : 3)
+const MAX_PAGE_WIDTH = 480
 
-export default function MixFlipbook({ slots, pageById, photosBySlot, textsBySlot, copy }) {
+/**
+ * Builds a real DOM page element for PageFlip.loadFromHTML().
+ * Rendering genuine <img> elements avoids cross-origin canvas taint/CORS failures
+ * (which previously produced blank white pages on localhost and Cloudflare R2 images),
+ * opens instantaneously without re-encoding canvases, and splits 1-image wide Connected
+ * 2-Page Spreads seamlessly across left & right facing pages.
+ */
+function createFlipbookPageNode(entry, pageNumber, totalPages) {
+  const page = entry?.page || {}
+  const palette = page.palette || { bg: '#FFFDFD', ink: '#2A1A1C', muted: '#7A5B60', border: '#EADCE0' }
+  const isCover = pageNumber === 1 || pageNumber === totalPages
+
+  const wrapper = document.createElement('div')
+  wrapper.dataset.density = isCover ? 'hard' : 'soft'
+  wrapper.style.position = 'relative'
+  wrapper.style.width = '100%'
+  wrapper.style.height = '100%'
+  wrapper.style.overflow = 'hidden'
+  wrapper.style.backgroundColor = palette.bg || '#FFFDFD'
+  wrapper.style.userSelect = 'none'
+
+  if (page.image) {
+    const img = document.createElement('img')
+    img.src = page.image
+    img.alt = page.title || `Page ${pageNumber}`
+    img.draggable = false
+    img.decoding = 'async'
+    img.style.position = 'absolute'
+    img.style.height = '100%'
+    img.style.maxWidth = 'none'
+    img.style.objectFit = 'cover'
+    img.style.pointerEvents = 'none'
+
+    if (page.imageCropSide === 'left') {
+      img.style.top = '0'
+      img.style.left = '0'
+      img.style.width = '200%'
+      img.style.objectPosition = 'left center'
+    } else if (page.imageCropSide === 'right') {
+      img.style.top = '0'
+      img.style.right = '0'
+      img.style.width = '200%'
+      img.style.objectPosition = 'right center'
+    } else {
+      img.style.inset = '0'
+      img.style.width = '100%'
+      img.style.objectPosition = 'center center'
+    }
+    wrapper.appendChild(img)
+  } else {
+    const placeholder = document.createElement('div')
+    placeholder.style.position = 'absolute'
+    placeholder.style.inset = '4%'
+    placeholder.style.border = `1px solid ${palette.border || '#EADCE0'}`
+    placeholder.style.display = 'flex'
+    placeholder.style.flexDirection = 'column'
+    placeholder.style.alignItems = 'center'
+    placeholder.style.justifyContent = 'center'
+    placeholder.style.padding = '16px'
+    placeholder.style.textAlign = 'center'
+    placeholder.style.color = palette.ink || '#2A1A1C'
+    placeholder.innerHTML = `<div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;opacity:0.6;">Page ${pageNumber}</div><div style="margin-top:8px;font-family:Georgia,serif;font-size:18px;font-weight:600;">${String(page.title || '').replace(/</g, '&lt;')}</div>`
+    wrapper.appendChild(placeholder)
+  }
+
+  // Subtle realistic book-gutter shadow on facing inside pages
+  if (!isCover) {
+    const gutter = document.createElement('span')
+    gutter.setAttribute('aria-hidden', 'true')
+    gutter.style.position = 'absolute'
+    gutter.style.top = '0'
+    gutter.style.bottom = '0'
+    gutter.style.width = '18px'
+    gutter.style.pointerEvents = 'none'
+    if (pageNumber % 2 === 0) {
+      gutter.style.right = '0'
+      gutter.style.background = 'linear-gradient(to left, rgba(0,0,0,0.14), rgba(0,0,0,0.03) 45%, transparent)'
+    } else {
+      gutter.style.left = '0'
+      gutter.style.background = 'linear-gradient(to right, rgba(0,0,0,0.14), rgba(0,0,0,0.03) 45%, transparent)'
+    }
+    wrapper.appendChild(gutter)
+  }
+
+  return wrapper
+}
+
+export default function MixFlipbook({ pages = [], copy }) {
   const hostRef = useRef(null)
   const flipRef = useRef(null)
   const [status, setStatus] = useState('loading')
   const [pageIndex, setPageIndex] = useState(0)
   const [fallbackIndex, setFallbackIndex] = useState(0)
-  const pageCount = slots.length
+  const pageCount = pages.length
   const lastPage = Math.max(0, pageCount - 1)
 
   useEffect(() => {
@@ -34,69 +119,40 @@ export default function MixFlipbook({ slots, pageById, photosBySlot, textsBySlot
     holder.appendChild(element)
     mount.appendChild(holder)
 
-    Promise.all(
-      slots.map((slot) =>
-        renderMixPageToDataUrl(
-          pageById[slot.templateId],
-          photosBySlot[slot.uid] || {},
-          textsBySlot[slot.uid] || {},
-        ),
-      ),
-    )
-      .then((urls) => {
-        if (cancelled) return
-        if (!urls.length || urls.some((u) => !u)) {
-          setStatus('fallback')
-          return
-        }
-        const ratio = 1 / 1.4142
-        instance = new PageFlip(element, {
-          width: MAX_PAGE_WIDTH,
-          height: Math.round(MAX_PAGE_WIDTH / ratio),
-          size: 'stretch',
-          minWidth: 120,
-          maxWidth: MAX_PAGE_WIDTH,
-          minHeight: Math.round(145 / ratio),
-          maxHeight: Math.round(MAX_PAGE_WIDTH / ratio),
-          showCover: true,
-          usePortrait: false,
-          flippingTime: 780,
-          maxShadowOpacity: 0.45,
-          mobileScrollSupport: true,
-          drawShadow: true,
-          startPage: 0,
-        })
-        instance.loadFromImages(urls)
-        try {
-          const ui = instance.getUI()
-          if (ui) {
-            const resizeCanvas = ui.resizeCanvas.bind(ui)
-            ui.resizeCanvas = () => {
-              resizeCanvas()
-              const canvas = ui.getCanvas()
-              const bounds = canvas.getBoundingClientRect()
-              const dpr = renderScale()
-              canvas.width = Math.max(1, Math.round(bounds.width * dpr))
-              canvas.height = Math.max(1, Math.round(bounds.height * dpr))
-              const ctx = canvas.getContext('2d')
-              ctx?.setTransform(dpr, 0, 0, dpr, 0, 0)
-              if (ctx) ctx.imageSmoothingQuality = 'high'
-            }
-            ui.resizeCanvas()
-            instance.update?.()
-          }
-        } catch {
-          // Use default PageFlip canvas sizing if HiDPI override is unsupported.
-        }
-        instance.on('flip', ({ data }) => {
-          setPageIndex(data)
-        })
-        flipRef.current = instance
-        setStatus('ready')
+    try {
+      const ratio = 1 / 1.4142
+      const pageNodes = pages.map((entry, idx) => createFlipbookPageNode(entry, idx + 1, pageCount))
+      instance = new PageFlip(element, {
+        width: MAX_PAGE_WIDTH,
+        height: Math.round(MAX_PAGE_WIDTH / ratio),
+        size: 'stretch',
+        minWidth: 120,
+        maxWidth: MAX_PAGE_WIDTH,
+        minHeight: Math.round(145 / ratio),
+        maxHeight: Math.round(MAX_PAGE_WIDTH / ratio),
+        showCover: true,
+        usePortrait: false,
+        flippingTime: 780,
+        maxShadowOpacity: 0.45,
+        mobileScrollSupport: true,
+        drawShadow: true,
+        startPage: 0,
       })
-      .catch(() => {
-        if (!cancelled) setStatus('fallback')
+
+      if (typeof instance.loadFromHTML === 'function') {
+        instance.loadFromHTML(pageNodes)
+      } else if (typeof instance.loadFromImages === 'function') {
+        instance.loadFromImages(pages.map((entry) => entry?.page?.image || ''))
+      }
+
+      instance.on('flip', ({ data }) => {
+        if (!cancelled) setPageIndex(data)
       })
+      flipRef.current = instance
+      setStatus('ready')
+    } catch {
+      if (!cancelled) setStatus('fallback')
+    }
 
     return () => {
       cancelled = true
@@ -104,29 +160,26 @@ export default function MixFlipbook({ slots, pageById, photosBySlot, textsBySlot
       try {
         const render = instance?.getRender?.()
         if (render) render.drawFrame = () => {}
-        const canvas = instance?.getUI?.()?.getCanvas?.()
-        if (canvas) {
-          canvas.width = 0
-          canvas.height = 0
-        }
         instance?.destroy()
       } catch {
         // Ignore teardown errors on rapid unmount.
       }
       holder.remove()
     }
-  }, [slots, pageById, photosBySlot, textsBySlot, pageCount])
+  }, [pages, pageCount])
+
+  const arrow =
+    'grid size-9 place-items-center rounded-full border border-brand/50 bg-white text-brand transition hover:bg-cream disabled:opacity-30 sm:size-10'
 
   if (status === 'fallback') {
-    const current = slots[fallbackIndex]
-    const page = current ? pageById[current.templateId] : null
+    const current = pages[fallbackIndex]
     return (
       <div className="flex flex-col items-center">
         <div className="w-full max-w-[320px] overflow-hidden rounded-xl border border-sand shadow-md">
           <PageArtwork
-            page={page}
-            photos={photosBySlot[current?.uid] || {}}
-            texts={textsBySlot[current?.uid] || {}}
+            page={current?.page}
+            photos={{}}
+            texts={current?.texts || {}}
           />
         </div>
         <div className="mt-4 flex items-center gap-4 text-xs font-medium text-ink/65">
@@ -135,17 +188,24 @@ export default function MixFlipbook({ slots, pageById, photosBySlot, textsBySlot
             disabled={fallbackIndex <= 0}
             onClick={() => setFallbackIndex((i) => Math.max(0, i - 1))}
             aria-label={copy.previousPages}
-            className="grid size-9 place-items-center rounded-full border border-brand/40 bg-white text-brand transition hover:bg-cream disabled:opacity-35"
+            className={arrow}
           >
             <ChevronLeft size={18} />
           </button>
-          <span>{fallbackIndex === 0 ? copy.frontCover : fallbackIndex === lastPage ? copy.backCover : copy.pageN(fallbackIndex + 1)} · {pageCount}</span>
+          <span>
+            {fallbackIndex === 0
+              ? copy.frontCover
+              : fallbackIndex === lastPage
+                ? copy.backCover
+                : copy.pageN(fallbackIndex + 1)}{' '}
+            · {pageCount}
+          </span>
           <button
             type="button"
             disabled={fallbackIndex >= lastPage}
             onClick={() => setFallbackIndex((i) => Math.min(lastPage, i + 1))}
             aria-label={copy.nextPages}
-            className="grid size-9 place-items-center rounded-full border border-brand/40 bg-white text-brand transition hover:bg-cream disabled:opacity-35"
+            className={arrow}
           >
             <ChevronRight size={18} />
           </button>
@@ -164,32 +224,38 @@ export default function MixFlipbook({ slots, pageById, photosBySlot, textsBySlot
 
   return (
     <div className="flex min-w-0 flex-col items-center">
-      <div className="relative w-full overflow-hidden rounded-2xl border border-sand bg-white px-2 py-4 shadow-sm sm:px-6 sm:py-6">
+      <div className="relative w-full overflow-hidden rounded-2xl bg-[#FBF7F7] px-1 py-3 sm:rounded-none sm:bg-transparent sm:px-0 sm:py-0">
         <div
           ref={hostRef}
           role="img"
-          aria-label="Mix Magazine flipbook preview"
-          className="mx-auto min-h-[250px] w-full max-w-[900px] sm:min-h-[340px]"
+          aria-label="Custom Magazine flipbook preview"
+          className="mx-auto min-h-[260px] w-full max-w-[1040px] sm:min-h-[340px]"
         />
         {!ready && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-cream/90 text-xs font-medium text-ink/60">
-            <Loader2 size={22} className="animate-spin text-brand" />
-            <span>Rendering preview…</span>
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#FBF7F7]/92 p-6 text-xs font-medium text-ink/65 backdrop-blur-xs">
+            <div className="grid w-full max-w-[340px] grid-cols-2 gap-2">
+              <span aria-hidden="true" className="shimmer-surface aspect-[1/1.4142] w-full rounded-xl" />
+              <span aria-hidden="true" className="shimmer-surface aspect-[1/1.4142] w-full rounded-xl" />
+            </div>
+            <span className="inline-flex items-center gap-1.5 text-brand">
+              <Loader2 size={15} className="animate-spin" />
+              Rendering preview…
+            </span>
           </div>
         )}
       </div>
 
-      <div className="mt-4 flex items-center gap-4 text-xs font-medium text-ink/65 sm:text-sm">
+      <div className="mt-3 flex items-center gap-3 text-xs text-ink/60 sm:mt-5 sm:gap-5 sm:uppercase sm:tracking-widest">
         <button
           type="button"
           onClick={() => flipRef.current?.flipPrev()}
           disabled={!ready || pageIndex <= 0}
           aria-label={copy.previousPages}
-          className="grid size-10 place-items-center rounded-full border border-brand/40 bg-white text-brand shadow-xs transition hover:bg-cream disabled:opacity-35"
+          className={arrow}
         >
           <ChevronLeft size={18} />
         </button>
-        <span aria-live="polite" className="min-w-28 text-center">
+        <span aria-live="polite" className="min-w-28 text-center font-medium">
           {statusLabel} · {pageCount}
         </span>
         <button
@@ -197,7 +263,7 @@ export default function MixFlipbook({ slots, pageById, photosBySlot, textsBySlot
           onClick={() => flipRef.current?.flipNext()}
           disabled={!ready || pageIndex >= lastPage}
           aria-label={copy.nextPages}
-          className="grid size-10 place-items-center rounded-full border border-brand/40 bg-white text-brand shadow-xs transition hover:bg-cream disabled:opacity-35"
+          className={arrow}
         >
           <ChevronRight size={18} />
         </button>

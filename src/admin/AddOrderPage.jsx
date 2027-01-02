@@ -22,26 +22,18 @@ import { borderColorsForFrameSize, findFrameBorderColor, parseFrameBorderColors 
 import { formatPrice } from '../shared/utils/format'
 import { formatFrameSummaryPart } from './orderSummary'
 import { inputClass } from './classes'
+import {
+  ADMIN_PRODUCT_TYPES as PRODUCT_TYPES,
+  MAGAZINE_FORMATS,
+  OFFER_TYPES,
+  WRAPPING_FEE,
+  defaultPagesForFormat as defaultPagesForFormatList,
+  resolvedMagazinePages,
+  sizesForFormat as sizesForFormatList,
+} from './adminOrderProductHelpers'
 
 // Orders that arrive by message (WhatsApp, Messenger, Instagram, phone) are typed in here by the team.
-// `kind` / `id` decide which category tab, urgency rule and icon the order gets, same as website orders.
-const PRODUCT_TYPES = [
-  { id: 'magazine', label: 'Magazine', line: { kind: 'magazine', id: 'custom-magazine' } },
-  { id: 'song-book', label: 'Song Book', line: { kind: 'song-book', id: 'song-book' } },
-  { id: 'frame', label: 'Frame', line: { kind: 'frame', id: 'frame' } },
-  { id: 'polaroids', label: 'Polaroids', line: { kind: 'polaroids', id: 'polaroids' } },
-  { id: 'photo-strip', label: 'Photo Strip', line: { kind: 'product', id: 'photo-strip' } },
-  { id: 'mini-magazine', label: 'Mini Pocket Magazine', line: { kind: 'mini-magazine', id: 'mini-magazine' } },
-  { id: 'gift-card', label: 'Gift Card', line: { kind: 'gift-card', id: 'gift-card' } },
-  { id: 'wish-card', label: 'Wish Card', line: { kind: 'wish-card', id: 'wish-card' } },
-  { id: 'sticker', label: 'Sticker', line: { kind: 'product', id: 'sticker' } },
-  { id: 'other', label: 'Other', line: { kind: 'product', id: 'other' } },
-]
 const CHANNELS = ['WhatsApp', 'Messenger', 'Instagram', 'Phone call', 'Other']
-// Product types priced like the website: per-piece rate with quantity offers (e.g. 30+ or 50+ pieces).
-const OFFER_TYPES = ['polaroids', 'photo-strip']
-const MAGAZINE_FORMATS = ['A4', 'A5']
-const WRAPPING_FEE = 30
 
 const newLine = () => ({
   key: Math.random().toString(36).slice(2),
@@ -69,11 +61,6 @@ const Field = ({ label, required, children, hint }) => (
     {hint && <span className="mt-1 block text-xs font-normal text-ink/50">{hint}</span>}
   </label>
 )
-
-const resolvedMagazinePages = (line) => {
-  const raw = line.pages === 'custom' ? Number(line.customPages) : Number(line.pages)
-  return Number.isInteger(raw) && raw > 0 ? raw : 0
-}
 
 export default function AddOrderPage() {
   const navigate = useNavigate()
@@ -143,18 +130,8 @@ export default function AddOrderPage() {
     }
   }
 
-  const sizesForFormat = (format) => magazineSizes
-    .filter((size) => String(size.format || '').toUpperCase() === format && Number(size.pages) > 0)
-    .sort((a, b) => Number(a.pages) - Number(b.pages))
-
-  const defaultPagesForFormat = (format) => {
-    const options = sizesForFormat(format)
-    const preferred = format === 'A4'
-      ? options.find((s) => Number(s.pages) === 8 && Number(s.price) > 0)
-      : options.find((s) => Number(s.pages) === 4 && Number(s.price) > 0)
-    const firstPriced = options.find((s) => Number(s.price) > 0)
-    return String(preferred?.pages ?? firstPriced?.pages ?? options[0]?.pages ?? (format === 'A5' ? 4 : 8))
-  }
+  const sizesForFormat = (format) => sizesForFormatList(magazineSizes, format)
+  const defaultPagesForFormat = (format) => defaultPagesForFormatList(magazineSizes, format)
 
   const matchedMagazineSize = (line) => {
     if (line.type !== 'magazine' || line.pages === 'custom') return null

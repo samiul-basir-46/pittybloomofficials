@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useMatch } from 'react-router-dom'
-import { Banknote, BookOpen, Check, CircleCheck, Gift, CircleX, ClipboardList, ExternalLink, Image as ImageIcon, LayoutDashboard, LogOut, Menu, PackagePlus, PackageX, Settings, SlidersHorizontal, Truck, Upload, Wallet, X } from 'lucide-react'
+import { Banknote, BookOpen, Check, CircleCheck, Gift, CircleX, ClipboardList, ExternalLink, Image as ImageIcon, Layers, LayoutDashboard, LogOut, Menu, PackagePlus, PackageX, Settings, SlidersHorizontal, Truck, Upload, Wallet, X } from 'lucide-react'
 import { SECTIONS } from './sections'
 import { dismissBookUpload, getBookUploads, subscribeBookUploads } from '../shared/services/bookUploadQueue'
 import { advancePaymentsApi } from '../shared/services/advancePaymentService'
@@ -8,6 +8,7 @@ import { getProductStock, ordersApi } from '../shared/services/contentService'
 import { PAYMENT_STATUS } from '../shared/utils/advancePayment'
 import { countStockOutProducts } from '../shared/utils/productStock'
 import { useAdminAuth } from './AdminAuthContext'
+import './admin.css'
 
 const NAV_GROUPS = [
   { links: [
@@ -23,6 +24,7 @@ const NAV_GROUPS = [
   { title: 'Catalog', links: [
     { to: '/admin/product-stock', label: 'Product Stock', icon: PackageX },
     ...SECTIONS.filter((s) => ['best-selling', 'more-products', 'magazines', 'magazine-filters', 'song-books', 'addons'].includes(s.path)).map((s) => ({ to: `/admin/${s.path}`, label: s.title, icon: s.icon })),
+    { to: '/admin/magazine-templates', label: 'Magazine templates', icon: Layers },
     { to: '/admin/sticker-settings', label: 'Sticker', icon: PackagePlus, iconSrc: '/images/sticker.png' },
     { to: '/admin/frame-settings', label: 'Frame settings', icon: ImageIcon },
     { to: '/admin/polaroid-settings', label: 'Polaroid settings', icon: ImageIcon, iconSrc: '/images/polaroid.png' },
@@ -82,8 +84,10 @@ function UploadActivity() {
 }
 
 export default function AdminLayout() {
-  // An order's own page has room for two columns
-  const wide = useMatch('/admin/orders/:id')
+  // An order's own page or magazine template library has room for wider columns
+  const wideOrder = useMatch('/admin/orders/:id')
+  const wideTemplates = useMatch('/admin/magazine-templates')
+  const wide = Boolean(wideOrder || wideTemplates)
   const dashboard = useMatch({ path: '/admin', end: true })
   const ordersList = useMatch({ path: '/admin/orders', end: true })
   const dispatchedOrdersList = useMatch('/admin/dispatched-orders')

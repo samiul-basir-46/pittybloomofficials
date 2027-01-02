@@ -11,7 +11,8 @@ import { compactDate, getUrgency } from '../shared/utils/urgency'
 import { PAYMENT_STATUS, paymentSummaryFor } from '../shared/utils/advancePayment'
 import { courierStatusMeta, normalizeCourierStatus } from '../shared/utils/steadfastTracking'
 import { inputClass } from './classes'
-import { CopyButton } from './orderUi'
+import { CopyButton, OrderStatusPill as StatusPill } from './orderUi'
+import { localDateKey } from './adminFormatters'
 import { groupedOrderSummaries } from './orderSummary'
 
 const CATEGORY_TABS = [
@@ -57,7 +58,7 @@ const PENDING = ['New', 'Confirmed', 'In production']
 const localDate = (value) => {
   if (!value) return ''
   const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? '' : `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+  return Number.isNaN(date.getTime()) ? '' : localDateKey(date)
 }
 const orderDate = (order) => new Date(order.createdAt)
 const phoneOf = (order) => order.customer?.phone || order.customer?.whatsapp || order.deliveryInfo?.phone || '—'
@@ -84,17 +85,6 @@ const instagramOf = (order) => String(order.customer?.instagram || '').trim().re
 const categoryOf = (item) => {
   const category = CATEGORY_TABS.find((tab) => tab.matches(item))
   return category?.label || item.name || 'Other'
-}
-
-function StatusPill({ status }) {
-  const config = PENDING.includes(status)
-    ? ['bg-[#F3E9CF] text-[#6B531A]', '#B8892B', 'Pending']
-    : status === 'Shipped'
-      ? ['bg-[#E1E8EE] text-[#33495C]', '#4F7491', 'Dispatched']
-      : status === 'Delivered'
-        ? ['bg-[#E0EBDD] text-[#2F5230]', '#4D8A4F', 'Completed']
-        : ['bg-[#ECE9E3] text-[#5E5A52]', '#8C877C', status === 'Cancelled' ? 'Cancelled' : status]
-  return <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-[13px] font-medium ${config[0]}`}><span aria-hidden="true" className="size-2 rounded-full" style={{ backgroundColor: config[1] }} />{config[2]}</span>
 }
 
 function itemTags(items = []) {
@@ -473,7 +463,6 @@ export default function OrdersPage({ fixedView = 'all' }) {
           <button type="button" aria-label="Dismiss snackbar" onClick={() => setBulkNotice('')} className="grid size-6 shrink-0 place-items-center rounded-md text-white/70 transition hover:bg-white/10 hover:text-white"><X size={14} /></button>
         </div>
       )}
-      <style>{`.orders-list-page{font-family:Inter,system-ui,sans-serif;font-size:14px;line-height:1.5}.orders-list-page .font-serif{font-family:Fraunces,Georgia,serif}.orders-filter-tabs,.orders-summary-row{scrollbar-width:none}.orders-filter-tabs::-webkit-scrollbar,.orders-summary-row::-webkit-scrollbar{display:none}`}</style>
     </div>
   )
 }

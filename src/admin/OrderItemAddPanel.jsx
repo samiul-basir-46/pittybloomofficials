@@ -18,22 +18,19 @@ import { parseOptions } from '../shared/utils/options'
 import { borderColorsForFrameSize, findFrameBorderColor, parseFrameBorderColors } from '../shared/utils/frameSizeMapping'
 import { formatPrice } from '../shared/utils/format'
 import { inputClass } from './classes'
+import {
+  ADMIN_PRODUCT_TYPES,
+  OFFER_TYPES,
+  WRAPPING_FEE,
+  defaultPagesForFormat as defaultPagesForFormatList,
+  sizesForFormat as sizesForFormatList,
+} from './adminOrderProductHelpers'
 
+// Prioritize Frame/Photo Strip/Polaroids at the top when adding extras to an existing order.
 const PRODUCT_TYPES = [
-  { id: 'frame', label: 'Frame', line: { kind: 'frame', id: 'frame' } },
-  { id: 'photo-strip', label: 'Photo Strip', line: { kind: 'product', id: 'photo-strip' } },
-  { id: 'polaroids', label: 'Polaroids', line: { kind: 'polaroids', id: 'polaroids' } },
-  { id: 'magazine', label: 'Magazine', line: { kind: 'magazine', id: 'custom-magazine' } },
-  { id: 'song-book', label: 'Song Book', line: { kind: 'song-book', id: 'song-book' } },
-  { id: 'mini-magazine', label: 'Mini Pocket Magazine', line: { kind: 'mini-magazine', id: 'mini-magazine' } },
-  { id: 'gift-card', label: 'Gift Card', line: { kind: 'gift-card', id: 'gift-card' } },
-  { id: 'wish-card', label: 'Wish Card', line: { kind: 'wish-card', id: 'wish-card' } },
-  { id: 'sticker', label: 'Sticker', line: { kind: 'product', id: 'sticker' } },
-  { id: 'other', label: 'Other', line: { kind: 'product', id: 'other' } },
+  ...ADMIN_PRODUCT_TYPES.filter((t) => ['frame', 'photo-strip', 'polaroids'].includes(t.id)),
+  ...ADMIN_PRODUCT_TYPES.filter((t) => !['frame', 'photo-strip', 'polaroids'].includes(t.id)),
 ]
-
-const OFFER_TYPES = ['polaroids', 'photo-strip']
-const WRAPPING_FEE = 30
 
 const initialDraft = (type = 'frame') => ({
   type,
@@ -88,18 +85,8 @@ export default function OrderItemAddPanel({ onAdd, onCancel }) {
   const [draft, setDraft] = useState(() => initialDraft('frame'))
   const [formError, setFormError] = useState('')
 
-  const sizesForFormat = (format) => magazineSizes
-    .filter((size) => String(size.format || '').toUpperCase() === format && Number(size.pages) > 0)
-    .sort((a, b) => Number(a.pages) - Number(b.pages))
-
-  const defaultPagesForFormat = (format) => {
-    const options = sizesForFormat(format)
-    const preferred = format === 'A4'
-      ? options.find((s) => Number(s.pages) === 8 && Number(s.price) > 0)
-      : options.find((s) => Number(s.pages) === 4 && Number(s.price) > 0)
-    const firstPriced = options.find((s) => Number(s.price) > 0)
-    return String(preferred?.pages ?? firstPriced?.pages ?? options[0]?.pages ?? (format === 'A5' ? 4 : 8))
-  }
+  const sizesForFormat = (format) => sizesForFormatList(magazineSizes, format)
+  const defaultPagesForFormat = (format) => defaultPagesForFormatList(magazineSizes, format)
 
   const update = (field, value) => {
     setFormError('')

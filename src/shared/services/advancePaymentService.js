@@ -487,15 +487,6 @@ export const advancePaymentsApi = {
     )
   },
 
-  watchByOrder: (orderId, onChange, onError) => {
-    const cleanId = String(orderId || '').trim().replace(/^#+/, '').toUpperCase()
-    if (!cleanId) { onChange([]); return () => {} }
-    return advancePaymentsApi.watchAll(
-      (all) => onChange(all.filter((item) => item.orderId === cleanId)),
-      onError,
-    )
-  },
-
   verify: async ({ paymentId, adminEmail = '' }) => {
     const reviewer = String(adminEmail || adminAuth?.currentUser?.email || 'admin').trim()
     const nowIso = new Date().toISOString()

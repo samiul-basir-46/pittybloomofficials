@@ -33,19 +33,6 @@ export const SIZES = [
   size('A5', 8, '', 0),
 ]
 
-export const ABOUT = {
-  tagline: 'A magazine made from your own story.',
-  included: ['Premium quality printing', 'Custom layouts designed for you', 'Your captions and messages', 'Matched to the theme you choose'],
-  required: [
-    'Clear, high-quality photos',
-    'Tell us your preferred theme in the special instructions',
-    'Need more pages? We can extend any size on request',
-  ],
-  perfectFor: ['Anniversaries', 'Birthdays', 'Couples', 'Friends', 'Long-distance love', 'Family keepsakes'],
-  important: ['Delivery time is shared when you order', 'Fully personalised for you', 'Your photos stay private. Nothing is posted without your permission.'],
-  privacy: 'Your photos and orders stay private. Nothing is shared or posted without your permission.',
-}
-
 // The cart/order line for a magazine in a chosen size. Used by Add to Cart and the Buy Now flow.
 export const magazineLine = (magazine, size) => ({
   kind: 'magazine',

@@ -6,6 +6,6 @@ Disallow: /cart
 Disallow: /account
 Disallow: /advance-payment
 Disallow: /submit-payment
-Disallow: /mix-magazine
+Disallow: /build-own-magazine
 
 Sitemap: https://pittybloomofficials.web.app/sitemap.xml

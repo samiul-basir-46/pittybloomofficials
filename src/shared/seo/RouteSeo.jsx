@@ -91,7 +91,7 @@ const NOINDEX_PREFIXES = [
   '/account',
   '/advance-payment',
   '/submit-payment',
-  '/mix-magazine',
+  '/build-own-magazine',
 ]
 
 function normalizePath(pathname = '/') {
@@ -144,6 +144,9 @@ export function resolveRouteSeo(pathname = '/') {
     title = 'Track Your Order | PittyBloom'
     description = 'Track live order status and courier delivery progress for your PittyBloom order.'
     canonicalPath = '/track-order'
+  } else if (normalized === '/build-own-magazine') {
+    title = 'Build Your Own Magazine | PittyBloom'
+    description = 'Design and customize your own photo magazine page by page at PittyBloom.'
   } else if (normalized.startsWith('/admin')) {
     title = 'Admin Dashboard | PittyBloom'
     description = 'PittyBloom admin dashboard.'

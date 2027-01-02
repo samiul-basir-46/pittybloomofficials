@@ -32,7 +32,7 @@
         ]
       },
       {
-        "source": "/mix-magazine",
+        "source": "/build-own-magazine",
         "headers": [
           { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
         ]

@@ -26,7 +26,7 @@ describe('SEO metadata, canonical URLs, robots.txt & sitemap.xml', () => {
   })
 
   it('marks admin, cart, account, payment, preview, and checkout routes as noindex', () => {
-    for (const route of ['/admin', '/admin/orders', '/cart', '/account', '/advance-payment/PB-1', '/mix-magazine', '/magazines/demo/order']) {
+    for (const route of ['/admin', '/admin/orders', '/cart', '/account', '/advance-payment/PB-1', '/build-own-magazine', '/magazines/demo/order']) {
       expect(resolveRouteSeo(route).robots).toBe('noindex, nofollow')
     }
   })
@@ -56,7 +56,7 @@ describe('SEO metadata, canonical URLs, robots.txt & sitemap.xml', () => {
     expect(sitemap).toContain(`<loc>${SITE_ORIGIN}/magazines</loc>`)
     expect(sitemap).toContain(`<loc>${SITE_ORIGIN}/order-form</loc>`)
     expect(sitemap).not.toContain('/admin')
-    expect(sitemap).not.toContain('/mix-magazine')
+    expect(sitemap).not.toContain('/build-own-magazine')
 
     expect(robots).toContain(`Sitemap: ${SITE_ORIGIN}/sitemap.xml`)
     expect(robots).toContain('Disallow: /admin')

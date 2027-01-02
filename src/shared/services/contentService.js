@@ -19,6 +19,12 @@ import { requiredAdvanceFor } from '../utils/advancePayment'
 import { appendTrackingHistory } from '../utils/steadfastTracking'
 import { MANUAL_ORDER_CATALOG_DEFAULTS } from '../../pages/manual-order/catalog'
 import { normalizeProductStock } from '../utils/productStock'
+import {
+  DEFAULT_MAGAZINE_BUILDER_CONFIG,
+  normalizeMagazineBuilderConfig,
+  normalizeMagazineTemplate,
+  sortMagazineTemplates,
+} from '../utils/magazineTemplates'
 import { extractDeliveryFromOrder, rememberSavedDelivery } from '../utils/customerAutofill'
 import { adminAuth, adminDb, auth, db, firebaseConfigured } from './firebaseClient'
 import { collection as fsCollection, deleteDoc, doc, documentId, getDoc, getDocs, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where } from 'firebase/firestore'
@@ -330,6 +336,8 @@ const claimMatchingLegacyOrders = async (orders, user) => {
 }
 export const ordersApi = !firebaseConfigured ? {
   ...localOrdersApi,
+  listMine: async () => localOrdersApi.list(),
+  mine: async () => localOrdersApi.list(),
   watchAdmin: (onChange, onError) => {
     let active = true
     void localOrdersApi.list().then((orders) => { if (active) onChange(orders) }).catch((error) => { if (active) onError?.(error) })
@@ -372,6 +380,32 @@ export const ordersApi = !firebaseConfigured ? {
     await localOrdersApi.save(saved)
     return saved
   },
+  placeCustomMagazine: async (order) => {
+    const id = await nextLocalOrderId('BM')
+    const now = order.createdAt || new Date().toISOString()
+    const total = Math.max(0, Math.round(Number(order.total) || 0))
+    const advanceRequired = requiredAdvanceFor(order)
+    const trackingHistory = appendTrackingHistory(order.trackingHistory, {
+      status: order.status || 'New',
+      timestamp: now,
+      source: 'Customer',
+      description: 'Custom Build Your Own Magazine order placed.',
+    })
+    const saved = withoutUndefined({
+      ...order,
+      id,
+      status: order.status || 'New',
+      createdAt: now,
+      statusUpdatedAt: now,
+      trackingHistory,
+      advanceRequired,
+      advancePaid: Number(order.advancePaid) || 0,
+      remainingDue: Math.max(0, total - (Number(order.advancePaid) || 0)),
+      paymentStatus: order.paymentStatus || 'not_submitted',
+    })
+    await localOrdersApi.save(saved)
+    return saved
+  },
 } : {
   list: async () => {
     const ref = fsCollection(adminDb, 'orders')
@@ -408,6 +442,11 @@ export const ordersApi = !firebaseConfigured ? {
     return () => { active = false; unsubscribe() }
   },
   listMine: async () => {
+    const user = requireSignedIn()
+    const snapshots = await Promise.all(customerOrderQueries(user).map((customerQuery) => getDocs(customerQuery)))
+    return claimMatchingLegacyOrders(customerOrdersFromSnapshots(snapshots), user)
+  },
+  mine: async () => {
     const user = requireSignedIn()
     const snapshots = await Promise.all(customerOrderQueries(user).map((customerQuery) => getDocs(customerQuery)))
     return claimMatchingLegacyOrders(customerOrdersFromSnapshots(snapshots), user)
@@ -603,6 +642,65 @@ export const ordersApi = !firebaseConfigured ? {
 
     return placedOrder
   },
+  // Saves a Build Your Own Magazine order directly into the shared `orders` collection so Admin Panel
+  // immediately receives all selected templates, page positions, Name/Notes, and configuration — works
+  // for both signed-in customers and guest visitors.
+  placeCustomMagazine: async (order) => {
+    const day = dhakaOrderDay()
+    const prefix = `PB-${day}-BM`
+    const endPrefix = `PB-${day}-BN`
+    const ref = fsCollection(db, 'orders')
+    const snapshot = await getDocs(query(ref, where(documentId(), '>=', prefix), where(documentId(), '<', endPrefix)))
+    const pattern = new RegExp(`^PB-${day}-BM(\\d+)$`)
+    const highest = snapshot.docs.reduce((max, entry) => {
+      const match = entry.id.match(pattern)
+      return match ? Math.max(max, Number(match[1]) || 0) : max
+    }, 0)
+    const user = auth?.currentUser
+    const now = order.createdAt || new Date().toISOString()
+    const total = Math.max(0, Math.round(Number(order.total) || 0))
+    const advanceRequired = requiredAdvanceFor(order)
+    const trackingHistory = appendTrackingHistory(order.trackingHistory, {
+      status: order.status || 'New',
+      timestamp: now,
+      source: 'Customer',
+      description: 'Custom Build Your Own Magazine order placed.',
+    })
+    for (let attempt = 0; attempt < 25; attempt += 1) {
+      const id = `PB-${day}-BM${String(highest + 1 + attempt).padStart(2, '0')}`
+      const targetRef = doc(db, 'orders', id)
+      const created = await runTransaction(db, async (transaction) => {
+        const existing = await transaction.get(targetRef)
+        if (existing.exists()) return null
+        const clean = withoutUndefined({
+          ...order,
+          id,
+          status: order.status || 'New',
+          createdAt: now,
+          statusUpdatedAt: now,
+          trackingHistory,
+          advanceRequired,
+          advancePaid: 0,
+          remainingDue: total,
+          paymentStatus: 'not_submitted',
+          ...(user?.uid ? { ownerUid: user.uid } : {}),
+          customer: {
+            ...order.customer,
+            ...(user?.uid ? { uid: user.uid } : {}),
+            ...(user?.email ? { email: user.email, contactEmail: order.customer?.email || user.email } : {}),
+          },
+        })
+        transaction.set(targetRef, clean)
+        return clean
+      })
+      if (created) {
+        const savedDelivery = extractDeliveryFromOrder(created)
+        if (savedDelivery) rememberSavedDelivery(savedDelivery)
+        return created
+      }
+    }
+    throw new Error('Could not assign an order number right now. Please try again.')
+  },
   remove: async (id) => {
     await localOrdersApi.remove(id)
     await deleteDoc(doc(adminDb, 'orders', id))
@@ -739,7 +837,7 @@ export const getFrameDesigns = async () => {
   }
   return [...seen.values()]
 }
-export const polaroidProductsApi = collection('polaroidProducts', [], (items) => [...items].sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99)))
+const polaroidProductsApi = collection('polaroidProducts', [], (items) => [...items].sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99)))
 const POLAROID_CATALOG_MIGRATED_KEY = 'polaroidCatalogManaged'
 const legacyPolaroidCatalogItem = async () => {
   if (await store.get(POLAROID_CATALOG_MIGRATED_KEY, false)) return null
@@ -812,3 +910,61 @@ export const getPolicies = policiesApi.list
 export const getNavLinks = navLinksApi.list
 export const getMagazine = async (id) => (await magazinesApi.list()).find((m) => m.id === id) ?? null
 export const getPolicy = async (id) => (await policiesApi.list()).find((p) => p.id === id) ?? null
+
+const MAGAZINE_TEMPLATES_KEY = 'magazineTemplates'
+const templateImageFields = ['image', 'leftImage', 'rightImage']
+
+export const magazineTemplatesApi = {
+  list: async () => sortMagazineTemplates(await store.get(MAGAZINE_TEMPLATES_KEY, [])),
+  save: async (rawItem) => {
+    const items = sortMagazineTemplates(await store.get(MAGAZINE_TEMPLATES_KEY, []))
+    const now = new Date().toISOString()
+    const previous = items.find((item) => item.id === rawItem.id)
+    const normalized = normalizeMagazineTemplate(
+      {
+        ...rawItem,
+        createdAt: previous?.createdAt || rawItem.createdAt || now,
+        updatedAt: now,
+      },
+      items.length,
+    )
+    const next = previous
+      ? items.map((item) => (item.id === normalized.id ? normalized : item))
+      : [...items, normalized]
+    const saved = await store.set(MAGAZINE_TEMPLATES_KEY, sortMagazineTemplates(next))
+    if (previous) {
+      const stillUsed = new Set(templateImageFields.map((field) => normalized[field]).filter(Boolean))
+      for (const field of templateImageFields) {
+        if (previous[field] && !stillUsed.has(previous[field])) {
+          await deleteCatalogImage(previous[field]).catch(() => {})
+        }
+      }
+    }
+    return saved
+  },
+  saveAll: async (rawItems) => store.set(MAGAZINE_TEMPLATES_KEY, sortMagazineTemplates(rawItems)),
+  remove: async (id) => {
+    const items = sortMagazineTemplates(await store.get(MAGAZINE_TEMPLATES_KEY, []))
+    const previous = items.find((item) => item.id === id)
+    const saved = await store.set(MAGAZINE_TEMPLATES_KEY, items.filter((item) => item.id !== id))
+    if (previous) {
+      for (const field of templateImageFields) {
+        if (previous[field]) await deleteCatalogImage(previous[field]).catch(() => {})
+      }
+    }
+    return saved
+  },
+}
+
+const MAGAZINE_BUILDER_CONFIG_KEY = 'magazineBuilderConfig'
+export const magazineBuilderConfigApi = {
+  get: async () =>
+    normalizeMagazineBuilderConfig(
+      await store.get(MAGAZINE_BUILDER_CONFIG_KEY, DEFAULT_MAGAZINE_BUILDER_CONFIG),
+    ),
+  save: async (rawConfig) => {
+    const normalized = normalizeMagazineBuilderConfig(rawConfig)
+    await store.set(MAGAZINE_BUILDER_CONFIG_KEY, normalized)
+    return normalized
+  },
+}

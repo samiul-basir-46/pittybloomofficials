@@ -45,7 +45,6 @@ const HEADINGS = [
 const STEP_COMPONENTS = [MagazineStep, CustomizeStep, PhotosStep, DeliveryStep, ContactStep, ReviewStep]
 const CART_FLOW_STEPS = [STEPS[0], STEPS[1], STEPS[2], { id: 'delivery-date', label: 'Delivery date' }, STEPS[4], STEPS[5]]
 const CART_FLOW_HEADINGS = [HEADINGS[0], HEADINGS[1], HEADINGS[2], { title: 'Choose delivery date', text: 'Choose the delivery area and date for your magazine.' }, HEADINGS[4], HEADINGS[5]]
-const CART_FLOW_COMPONENTS = [STEP_COMPONENTS[0], STEP_COMPONENTS[1], STEP_COMPONENTS[2], STEP_COMPONENTS[3], STEP_COMPONENTS[4], STEP_COMPONENTS[5]]
 
 // A saved draft may point at sizes or add-ons that Admin has since changed. Fix it up so it always matches today's data.
 function reconcile(draft, { sizes, formats, addons, products, settings }) {
@@ -138,7 +137,7 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, frameProducts
   const [photosReady, setPhotosReady] = useState(false)
   const flowSteps = cartMode ? CART_FLOW_STEPS : STEPS
   const flowHeadings = cartMode ? CART_FLOW_HEADINGS : HEADINGS
-  const flowComponents = cartMode ? CART_FLOW_COMPONENTS : STEP_COMPONENTS
+  const flowComponents = STEP_COMPONENTS
 
   useEffect(() => {
     let alive = true
@@ -457,7 +456,7 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, frameProducts
 
   if (!photosReady) return <p className="py-32 text-center text-ink/60">Restoring your saved photos…</p>
 
-  const ctx = { magazine, sizes, addons, products, frameDesigns, chosenAddons, addonsFailed, occasions, settings, formats, copies, draft, update, errors, clear, totals, now, goTo, editFromReview, submitError, cartMode, ownOrders }
+  const ctx = { magazine, sizes, addons, products, frameDesigns, frameProducts, chosenAddons, addonsFailed, occasions, settings, formats, copies, draft, update, errors, clear, totals, now, goTo, editFromReview, submitError, cartMode, ownOrders }
   const StepView = flowComponents[step - 1]
   const heading = flowHeadings[step - 1]
   const last = step === flowSteps.length
