@@ -8,6 +8,7 @@ import useAsync from '../shared/hooks/useAsync'
 import { slugify } from '../shared/utils/text'
 import { inputClass } from './classes'
 import { uploadCatalogImage } from '../shared/services/catalogImageStore'
+import { parseFrameBorderColors } from '../shared/utils/frameSizeMapping'
 import OptionsEditor from './OptionsEditor'
 
 export default function ItemManager({ title, api, fields, blank, label, columns = [], makeId = (i) => slugify(label(i)), validate, note, allowAdd = true }) {
@@ -21,8 +22,9 @@ export default function ItemManager({ title, api, fields, blank, label, columns 
   const canAdd = typeof allowAdd === 'function' ? allowAdd(items) : allowAdd
   const imageKeys = fields.filter((f) => f.type === 'image').map((f) => f.name)
   // Forms with page or design pictures get a wider window so thumbnails are big enough to see.
-  const wideForm = fields.some((f) => ['pdf', 'gallery', 'options'].includes(f.type))
+  const wideForm = fields.some((f) => ['pdf', 'gallery', 'options', 'borderColors'].includes(f.type))
   const galleryKeys = fields.filter((f) => f.type === 'gallery').map((f) => f.name)
+  const borderColorKeys = fields.filter((f) => f.type === 'borderColors').map((f) => f.name)
   const imageKey = imageKeys[0]
   const shown = items.filter((i) => label(i).toLowerCase().includes(query.trim().toLowerCase()))
 
@@ -73,6 +75,9 @@ export default function ItemManager({ title, api, fields, blank, label, columns 
           uploaded.push(typeof entry.image === 'string' && entry.image.startsWith('data:') ? { ...entry, image: await uploadCatalogImage(entry.image) } : entry)
         }
         item = { ...item, [key]: uploaded }
+      }
+      for (const key of borderColorKeys) {
+        item = { ...item, [key]: parseFrameBorderColors(item[key]) }
       }
       await api.save(item)
       setForm(null)

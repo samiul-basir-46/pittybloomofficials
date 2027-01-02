@@ -1,0 +1,173 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      background: #512e30;
+      overflow: hidden;
+      font-family: "Inter", sans-serif;
+      color: #ffffff;
+    }
+    .s5-bg {
+      position: absolute;
+      inset: 0;
+      background: #512e30;
+    }
+    .s5-glow {
+      position: absolute;
+      left: 50%;
+      top: 46%;
+      width: 980px;
+      height: 980px;
+      margin-left: -490px;
+      margin-top: -490px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(225, 97, 145, 0.36) 0%, rgba(225, 97, 145, 0.12) 45%, rgba(81, 46, 48, 0) 72%);
+      pointer-events: none;
+    }
+    .s5-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 310px 120px 460px 120px;
+    }
+    .s5-stack {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+    }
+    .s5-flower-wrap {
+      width: 116px;
+      height: 116px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s5-petal {
+      position: absolute;
+      width: 36px;
+      height: 48px;
+      border-radius: 70% 70% 48% 48%;
+      background: #e16191;
+    }
+    .s5-flower-center {
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: #fcefee;
+    }
+    .s5-wordmark {
+      font-family: "EB Garamond", Georgia, serif;
+      font-size: 118px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1;
+      color: #ffffff;
+      text-align: center;
+    }
+    .s5-wordmark-rose {
+      color: #f7d4df;
+    }
+    .s5-quote {
+      font-family: "EB Garamond", Georgia, serif;
+      font-style: italic;
+      font-size: 46px;
+      font-weight: 500;
+      line-height: 1.25;
+      color: #fbf6f7;
+      text-align: center;
+      max-width: 720px;
+    }
+    .s5-cta-pill {
+      margin-top: 8px;
+      background: #fbf6f7;
+      color: #512e30;
+      font-size: 34px;
+      font-weight: 800;
+      padding: 20px 42px;
+      border-radius: 999px;
+      box-shadow: 0 20px 44px rgba(18, 6, 8, 0.35);
+      text-align: center;
+    }
+    .s5-sub {
+      font-size: 30px;
+      font-weight: 600;
+      color: #f7d4df;
+      text-align: center;
+      letter-spacing: 0.02em;
+      max-width: 720px;
+      line-height: 1.3;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene-5-outro" data-width="1080" data-height="1920">
+    <div class="s5-bg" data-layout-ignore="true"></div>
+    <div id="s5-glow" class="s5-glow" data-layout-ignore="true"></div>
+
+    <div id="s5-stage" class="clip s5-stage" data-start="0" data-duration="3" data-track-index="0">
+      <div class="s5-stack" data-hold="true">
+        <div id="s5-flower" class="s5-flower-wrap" data-layout-ignore="true">
+          <span id="s5-p1" class="s5-petal"></span>
+          <span id="s5-p2" class="s5-petal"></span>
+          <span id="s5-p3" class="s5-petal"></span>
+          <span id="s5-p4" class="s5-petal"></span>
+          <span id="s5-center" class="s5-flower-center"></span>
+        </div>
+
+        <h1 id="s5-wordmark" class="s5-wordmark">
+          Pitty<span class="s5-wordmark-rose">Bloom</span>
+        </h1>
+
+        <p id="s5-quote" class="s5-quote" data-var-text="brand-quote">
+          “make every memory bloom into a keepsake”
+        </p>
+
+        <div id="s5-cta" class="s5-cta-pill" data-var-text="brand-url">
+          pittybloomofficials.web.app
+        </div>
+
+        <p id="s5-sub" class="s5-sub">Delivery across Bangladesh<br />Wrapped with care</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+
+    // Subtle audio-reactive bloom glow synchronized to vol-12 strong cues 17.47s (0s) and 18.56s (1.06s)
+    tl.fromTo("#s5-glow", { scale: 0.88, opacity: 0.55 }, { scale: 1.08, opacity: 0.96, duration: 0.55, ease: "expo.out" }, 0);
+    tl.to("#s5-glow", { scale: 1.02, opacity: 0.80, duration: 0.50, ease: "power1.inOut" }, 0.55);
+    tl.to("#s5-glow", { scale: 1.10, opacity: 0.98, duration: 0.35, ease: "power2.out" }, 1.06);
+    tl.to("#s5-glow", { scale: 1.00, opacity: 0.78, duration: 1.20, ease: "power1.out" }, 1.45);
+
+    // beat-locked: 17.47s strong cue (0.00s local) — blooming flower + wordmark land cleanly
+    tl.fromTo("#s5-flower", { rotation: -20, scale: 0.78, opacity: 0 }, { rotation: 0, scale: 1, opacity: 1, duration: 0.55, ease: "expo.out" }, 0.02);
+    tl.fromTo("#s5-p1", { y: -12, scale: 0.5 }, { y: -30, scale: 1, duration: 0.42, ease: "expo.out" }, 0.04);
+    tl.fromTo("#s5-p2", { x: 12, rotation: 90, scale: 0.5 }, { x: 30, rotation: 90, scale: 1, duration: 0.42, ease: "expo.out" }, 0.08);
+    tl.fromTo("#s5-p3", { y: 12, rotation: 180, scale: 0.5 }, { y: 30, rotation: 180, scale: 1, duration: 0.42, ease: "expo.out" }, 0.12);
+    tl.fromTo("#s5-p4", { x: -12, rotation: 270, scale: 0.5 }, { x: -30, rotation: 270, scale: 1, duration: 0.42, ease: "expo.out" }, 0.16);
+    tl.fromTo("#s5-center", { scale: 0.4 }, { scale: 1, duration: 0.32, ease: "back.out(1.4)" }, 0.22);
+
+    tl.fromTo("#s5-wordmark", { opacity: 0, y: 26, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.52, ease: "expo.out" }, 0.06);
+
+    // Beat 18.02s (0.52s local): verbatim brand quote lands
+    tl.fromTo("#s5-quote", { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.38, ease: "power4.out" }, 0.36);
+
+    // CTA pill + Bangladesh delivery line land early so closing line holds 2.2s+ settled (zero line_unread)
+    tl.fromTo("#s5-cta", { opacity: 0, y: 18, scale: 0.96 }, { opacity: 1, y: 0, scale: 1, duration: 0.38, ease: "expo.out" }, 0.52);
+    tl.fromTo("#s5-sub", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.34, ease: "power4.out" }, 0.62);
+
+    window.__timelines["scene-5-outro"] = tl;
+    tl.seek(0);
+  </script>
+</template>

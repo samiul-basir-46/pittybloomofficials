@@ -1,4 +1,5 @@
 import { ACTIVE_STATUSES, compareByDelivery, deliveryDateOf, getUrgency, locationOf, needDate } from '../shared/utils/urgency'
+import { itemDisplayQty } from '../shared/utils/orders'
 
 // One line per order, for the production team:
 //   wp number(ig id) - products - category - price - urgent (need 20 October) - city
@@ -37,30 +38,41 @@ export const frameSizeOf = (item) => {
   return dimMatch ? dimMatch[0].trim() : ''
 }
 
-export const formatFrameSummaryPart = (size, qty = 1, fallbackName = 'Frame') => {
+export const frameBorderColorOf = (item) => {
+  const explicit = String(item?.meta?.borderColor || '').trim()
+  if (explicit) return explicit
+  return item?.details?.find((row) => /^border\s*colou?r$/i.test(row.label))?.value?.trim() || ''
+}
+
+export const formatFrameSummaryPart = (size, qty = 1, fallbackName = 'Frame', borderColor = '') => {
   const count = Math.max(1, Number(qty) || 1)
   const unit = count === 1 ? '1pc' : `${count}pcs`
   const cleanSize = String(size || '').trim()
+  const cleanColor = String(borderColor || '').trim()
+  const colorSuffix = cleanColor ? ` · ${cleanColor}` : ''
   if (!cleanSize) {
     const base = String(fallbackName || 'Frame').trim() || 'Frame'
+    if (cleanColor) return `${base}${colorSuffix} (${unit})`
     return count > 1 ? `${base} (${unit})` : base
   }
   const label = /\bframe\b/i.test(cleanSize) ? cleanSize : `Frame · ${cleanSize}`
-  return `${label} (${unit})`
+  return `${label}${colorSuffix} (${unit})`
 }
 
 function frameText(items) {
   const variants = new Map()
   for (const item of items) {
     const size = frameSizeOf(item)
+    const borderColor = frameBorderColorOf(item)
     const fallbackName = String(item.name || 'Frame').trim() || 'Frame'
-    const key = size ? `size:${size.toLowerCase()}` : `name:${fallbackName.toLowerCase()}`
-    const current = variants.get(key) ?? { size, fallbackName, qty: 0 }
+    const baseKey = size ? `size:${size.toLowerCase()}` : `name:${fallbackName.toLowerCase()}`
+    const key = borderColor ? `${baseKey}|border:${borderColor.toLowerCase()}` : baseKey
+    const current = variants.get(key) ?? { size, borderColor, fallbackName, qty: 0 }
     current.qty += Number(item.qty) || 1
     variants.set(key, current)
   }
   return [...variants.values()]
-    .map((variant) => formatFrameSummaryPart(variant.size, variant.qty, variant.fallbackName))
+    .map((variant) => formatFrameSummaryPart(variant.size, variant.qty, variant.fallbackName, variant.borderColor))
     .join(' + ')
 }
 
@@ -80,7 +92,10 @@ export function productsText(order) {
   if (frameItems.length) parts.push(frameText(frameItems))
   order.items
     .filter((i) => i.kind !== 'magazine' && !isFrameItem(i))
-    .forEach((i) => parts.push(i.kind === 'song-book' ? songBookText(i) : i.qty > 1 ? `${i.name} x${i.qty}` : i.name))
+    .forEach((i) => {
+      const count = itemDisplayQty(i)
+      parts.push(i.kind === 'song-book' ? songBookText(i) : count > 1 ? `${i.name} x${count}` : i.name)
+    })
   return parts.join(' ,, ') || 'Custom Order'
 }
 

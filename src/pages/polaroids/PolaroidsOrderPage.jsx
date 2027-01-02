@@ -5,8 +5,11 @@ import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
 import QtyStepper from '../../shared/ui/QtyStepper'
 import useAsync from '../../shared/hooks/useAsync'
+import useProductStock from '../../shared/hooks/useProductStock'
 import useDeliveryCharges from '../../shared/hooks/useDeliveryCharges'
 import useDeliveryPhoneAutofill from '../../shared/hooks/useDeliveryPhoneAutofill'
+import { StockOutOrderBlock } from '../../shared/ui/StockOutNotice'
+import { isItemInactive } from '../../shared/utils/productStock'
 import { getPolaroidProduct, getPolaroidProducts, ordersApi } from '../../shared/services/contentService'
 import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
@@ -32,9 +35,10 @@ export default function PolaroidsOrderPage() {
   const itemId = params.get('item') || ''
   // A Polaroid chosen from the list (Admin > Polaroid settings) or, when none exist, the single legacy Polaroid product.
   const { data: product, loading } = useAsync(async () => {
-    const chosen = itemId ? await getPolaroidProduct(itemId) : (await getPolaroidProducts())[0]
-    return chosen ? { id: chosen.id, name: chosen.title, image: chosen.image, unitPrice: chosen.unitPrice, minQuantity: chosen.minQuantity, packs: validPacks(chosen) } : null
+    const chosen = itemId ? await getPolaroidProduct(itemId) : ((await getPolaroidProducts()).find((entry) => !isItemInactive(entry)) ?? (await getPolaroidProducts())[0])
+    return chosen ? { id: chosen.id, name: chosen.title, image: chosen.image, unitPrice: chosen.unitPrice, minQuantity: chosen.minQuantity, packs: validPacks(chosen), status: chosen.status } : null
   }, [itemId])
+  const { loading: stockLoading, isStockOut, noteFor } = useProductStock()
   const unitPrice = Number(product?.unitPrice) || 8
   const minimumQty = Math.max(1, Number(product?.minQuantity) || 9)
   const initialQty = Number(params.get('qty'))
@@ -65,7 +69,8 @@ export default function PolaroidsOrderPage() {
     if (placedOrder) window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [placedOrder])
 
-  if (loading) return <p className="py-32 text-center text-ink/60">Loading Polaroid order…</p>
+  if (loading || stockLoading) return <p className="py-32 text-center text-ink/60">Loading Polaroid order…</p>
+  if ((isStockOut('polaroids') || isItemInactive(product)) && !placedOrder) return <StockOutOrderBlock productName={product?.name || 'Polaroids'} note={noteFor('polaroids')} backTo="/polaroids" backLabel="Back to Polaroids" />
   if (!product) return <div className="py-24 text-center">Polaroids are unavailable. <Link className="text-brand underline" to="/polaroids">Go back</Link></div>
 
   const addPhotos = (event) => {

@@ -1,0 +1,289 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Crimson Text';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/wlp2gwHKFkZgtmSR3NB0oRJfbwhTIfFd3A.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Crimson Text';
+      font-style: normal;
+      font-weight: 600;
+      src: url('assets/fonts/wlppgwHKFkZgtmSR3NB0oRJXsCxGDNNQ9rJPfw.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 400 800;
+      src: url('assets/fonts/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5nw.woff2') format('woff2');
+    }
+
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: #512e30;
+      font-family: 'Inter', sans-serif;
+    }
+
+    .s4-stage {
+      position: absolute;
+      inset: 0;
+      background: #512e30;
+      overflow: hidden;
+    }
+
+    .s4-aura {
+      position: absolute;
+      inset: -160px;
+      background: radial-gradient(circle at 50% 44%, rgba(225, 97, 145, 0.28) 0%, rgba(211, 166, 234, 0.16) 36%, transparent 68%);
+      pointer-events: none;
+    }
+
+    .s4-header {
+      position: absolute;
+      top: 96px;
+      left: 72px;
+      right: 72px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 18px;
+      z-index: 3;
+    }
+
+    .s4-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      height: 54px;
+      padding: 0 30px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #ffffff;
+    }
+
+    .s4-title {
+      font-family: 'Crimson Text', serif;
+      font-size: 76px;
+      font-weight: 600;
+      line-height: 1.04;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+    }
+
+    .s4-sub {
+      font-size: 29px;
+      font-weight: 500;
+      color: #f3dce5;
+    }
+
+    .s4-phone-wrap {
+      position: absolute;
+      top: 410px;
+      left: 214px;
+      width: 652px;
+      height: 1412px;
+      z-index: 4;
+      will-change: transform;
+    }
+
+    .s4-phone-shell {
+      position: relative;
+      width: 652px;
+      height: 1412px;
+      padding: 12px;
+      border-radius: 54px;
+      background: #1f1113;
+      box-shadow: 0 42px 96px rgba(18, 6, 8, 0.52), 0 12px 26px rgba(18, 6, 8, 0.34), inset 0 0 0 2px rgba(255, 255, 255, 0.18);
+    }
+
+    .s4-phone-screen {
+      position: relative;
+      width: 628px;
+      height: 1388px;
+      border-radius: 44px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+
+    .s4-status-bar {
+      position: relative;
+      height: 28px;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 28px;
+      z-index: 5;
+    }
+
+    .s4-status-time {
+      font-size: 13px;
+      font-weight: 700;
+      color: #2a1a1c;
+    }
+
+    .s4-notch {
+      width: 96px;
+      height: 18px;
+      border-radius: 999px;
+      background: #2a1a1c;
+    }
+
+    .s4-status-bars {
+      width: 38px;
+      height: 10px;
+      border-radius: 3px;
+      border: 1.5px solid #2a1a1c;
+      position: relative;
+    }
+
+    .s4-status-bars::after {
+      content: '';
+      position: absolute;
+      inset: 1.5px 6px 1.5px 1.5px;
+      background: #2a1a1c;
+      border-radius: 1px;
+    }
+
+    .s4-viewport {
+      position: relative;
+      width: 628px;
+      height: 1360px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+
+    .s4-cover-img,
+    .s4-spread-img {
+      position: absolute;
+      inset: 0;
+      width: 628px;
+      height: 1360px;
+      object-fit: cover;
+      object-position: top center;
+    }
+
+    .s4-spread-wrap {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      overflow: hidden;
+    }
+
+    /* Moving page-curl spine shadow */
+    .s4-curl-shadow {
+      position: absolute;
+      top: 120px;
+      height: 490px;
+      width: 72px;
+      left: 590px;
+      background: linear-gradient(90deg, rgba(42, 26, 28, 0) 0%, rgba(42, 26, 28, 0.32) 55%, rgba(255, 255, 255, 0.25) 100%);
+      z-index: 4;
+      pointer-events: none;
+    }
+
+    /* Exact pixel position of '>' Next pages circle button on magazine-detail-cover.png */
+    .s4-tap-ring {
+      position: absolute;
+      left: 404px;
+      top: 636px;
+      width: 64px;
+      height: 64px;
+      margin-left: -32px;
+      margin-top: -32px;
+      border-radius: 999px;
+      border: 4px solid #512e30;
+      background: rgba(225, 97, 145, 0.32);
+      z-index: 8;
+      pointer-events: none;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s4-flipbook" data-width="1080" data-height="1920">
+    <div id="s4-stage" class="clip s4-stage" data-start="0" data-duration="4.36">
+      <div id="s4-aura" class="s4-aura" data-layout-ignore></div>
+
+      <div id="s4-header" class="s4-header">
+        <span class="s4-badge">Interactive Flipbook</span>
+        <h2 id="s4-title" class="s4-title">Flip every page live.</h2>
+        <p id="s4-sub" class="s4-sub">Preview spreads, choose A4 or A5, and buy now</p>
+      </div>
+
+      <div id="s4-phone-wrap" class="s4-phone-wrap">
+        <div class="s4-phone-shell">
+          <div class="s4-phone-screen">
+            <div class="s4-status-bar" data-layout-ignore>
+              <span class="s4-status-time">9:41</span>
+              <span class="s4-notch"></span>
+              <span class="s4-status-bars"></span>
+            </div>
+            <div class="s4-viewport" data-layout-allow-overflow>
+              <img
+                class="s4-cover-img"
+                src="assets/screens/magazine-detail-cover.png"
+                alt="4 Page Birthday Magazine cover preview"
+              />
+              <div id="s4-spread-wrap" class="s4-spread-wrap">
+                <img
+                  class="s4-spread-img"
+                  src="assets/screens/magazine-detail-spread.png"
+                  alt="4 Page Birthday Magazine open spread preview"
+                />
+              </div>
+              <div id="s4-curl-shadow" class="s4-curl-shadow" data-layout-ignore></div>
+              <div id="s4-tap-ring" class="s4-tap-ring" data-layout-ignore></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const rmsArr = window.__PB_AUDIO_RMS || [];
+    const auraEl = document.getElementById('s4-aura');
+
+    // Beat-locked arrival at abs 13.11s (local 0.00s)
+    // beat-locked: 13.11s
+    tl.fromTo('#s4-header', { opacity: 0, y: 18, force3D: true }, { opacity: 1, y: 0, force3D: true, duration: 0.4, ease: 'power3.out' }, 0);
+    tl.fromTo('#s4-phone-wrap', { opacity: 0, y: 34, scale: 0.965, force3D: true }, { opacity: 1, y: 0, scale: 1, force3D: true, duration: 0.52, ease: 'power3.out' }, 0);
+
+    // Initial state: Cover visible, open spread clipped away on right edge
+    tl.fromTo('#s4-spread-wrap', { clipPath: 'inset(0% 0% 0% 100%)' }, { clipPath: 'inset(0% 0% 0% 100%)', duration: 0.01 }, 0);
+
+    // Simulated tap on '>' Next pages button at local 1.62s (abs 14.73s beat-grid!)
+    // beat-grid: 14.73s
+    tl.fromTo('#s4-tap-ring', { opacity: 0, scale: 0.45, force3D: true }, { opacity: 0.95, scale: 1, force3D: true, duration: 0.14, ease: 'power3.out' }, 1.62);
+    tl.to('#s4-tap-ring', { opacity: 0, scale: 1.5, force3D: true, duration: 0.26, ease: 'power2.out' }, 1.76);
+
+    // Silky 60fps page-turn reveal sweeping right-to-left across the book spread (local 1.78s -> 2.48s)
+    tl.to('#s4-spread-wrap', { clipPath: 'inset(0% 0% 0% 0%)', duration: 0.7, ease: 'power2.inOut' }, 1.78);
+    tl.fromTo('#s4-curl-shadow', { opacity: 0, x: 0, force3D: true }, { opacity: 0.85, x: -310, force3D: true, duration: 0.35, ease: 'power2.in' }, 1.78);
+    tl.to('#s4-curl-shadow', { opacity: 0, x: -628, force3D: true, duration: 0.35, ease: 'power2.out' }, 2.13);
+
+    // Subtle zoom-in focus once spread opens so the real open magazine feels tactile
+    tl.to('#s4-phone-wrap', { scale: 1.02, force3D: true, duration: 0.65, ease: 'power2.out' }, 2.18);
+
+    // Subtle music-reactive glow (60fps)
+    tl.to({}, {
+      duration: 4.36,
+      onUpdate: function () {
+        if (!auraEl || !rmsArr.length) return;
+        const idx = Math.min(rmsArr.length - 1, Math.max(0, Math.round((13.11 + tl.time()) * 60)));
+        auraEl.style.opacity = String((0.72 + (rmsArr[idx] || 0) * 0.28).toFixed(3));
+      },
+    }, 0);
+
+    window.__timelines['s4-flipbook'] = tl;
+  </script>
+</template>

@@ -3,6 +3,10 @@ import { collection, doc, getDoc, getDocs, query, where, writeBatch } from 'fire
 
 const PREFIX = 'pb:'
 const CONTENT = 'contentData'
+const CLOUD_CACHE_TTL_MS = 30 * 1000
+const cloudCache = new Map()
+const cloudInFlight = new Map()
+const cloneShallow = (value) => (Array.isArray(value) ? [...value] : value)
 
 const localRead = (key, seed) => {
   try {
@@ -13,7 +17,7 @@ const localRead = (key, seed) => {
 
 const chunk = (items, size) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size))
 
-async function cloudGet(key, seed) {
+async function fetchCloudKey(key, seed) {
   if (Array.isArray(seed)) {
     const meta = await getDoc(doc(db, CONTENT, `${key}--meta`))
     if (!meta.exists()) {
@@ -43,12 +47,33 @@ async function cloudGet(key, seed) {
   return seed
 }
 
+// Deduplicates simultaneous reads of the same collection (e.g. frameProducts/products on order-form load)
+// and keeps a brief memory cache so iPhone long-polling connections aren't flooded with redundant RPCs.
+async function cloudGet(key, seed) {
+  const cached = cloudCache.get(key)
+  if (cached && cached.expiresAt > Date.now()) return cloneShallow(cached.value)
+  const pending = cloudInFlight.get(key)
+  if (pending) return pending.then(cloneShallow)
+  const request = fetchCloudKey(key, seed)
+    .then((value) => {
+      cloudCache.set(key, { value, expiresAt: Date.now() + CLOUD_CACHE_TTL_MS })
+      return value
+    })
+    .finally(() => {
+      cloudInFlight.delete(key)
+    })
+  cloudInFlight.set(key, request)
+  return request.then(cloneShallow)
+}
+
 async function cloudSet(key, value) {
   const writeDb = adminDb ?? db
   if (!Array.isArray(value)) {
     const batch = writeBatch(writeDb)
     batch.set(doc(writeDb, CONTENT, `${key}--singleton`), { group: key, value })
     await batch.commit()
+    cloudInFlight.delete(key)
+    cloudCache.set(key, { value, expiresAt: Date.now() + CLOUD_CACHE_TTL_MS })
     return value
   }
 
@@ -69,6 +94,8 @@ async function cloudSet(key, value) {
     group.forEach((write) => write(batch))
     await batch.commit()
   }
+  cloudInFlight.delete(key)
+  cloudCache.set(key, { value: [...value], expiresAt: Date.now() + CLOUD_CACHE_TTL_MS })
   return value
 }
 
@@ -86,6 +113,8 @@ export const store = {
       Object.keys(localStorage).filter((key) => key.startsWith(PREFIX)).forEach((key) => localStorage.removeItem(key))
       return
     }
+    cloudCache.clear()
+    cloudInFlight.clear()
     const writeDb = adminDb ?? db
     const snapshot = await getDocs(collection(writeDb, CONTENT))
     for (const group of chunk(snapshot.docs, 450)) {

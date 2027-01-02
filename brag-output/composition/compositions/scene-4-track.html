@@ -1,0 +1,229 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      background: #fbf6f7;
+      overflow: hidden;
+      font-family: "Inter", sans-serif;
+      color: #2a1a1c;
+    }
+    .s4-bg {
+      position: absolute;
+      inset: 0;
+      background: #fbf6f7;
+    }
+    .s4-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 310px 120px 460px 120px;
+      gap: 18px;
+    }
+    .s4-top-card {
+      width: 100%;
+      background: #ffffff;
+      border: 2px solid #f0e4e7;
+      border-radius: 28px;
+      padding: 24px 26px;
+      box-shadow: 0 20px 44px rgba(81, 46, 48, 0.09);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .s4-badge-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .s4-confirmed-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: #dcfce7;
+      color: #14532d;
+      font-size: 30px;
+      font-weight: 700;
+      padding: 8px 20px;
+      border-radius: 999px;
+    }
+    .s4-date {
+      font-size: 30px;
+      font-weight: 600;
+      color: #5a393d;
+    }
+    .s4-order-id {
+      font-family: "EB Garamond", Georgia, serif;
+      font-size: 56px;
+      font-weight: 700;
+      color: #2a1a1c;
+      line-height: 1.05;
+    }
+    .s4-timeline-card {
+      width: 100%;
+      background: #ffffff;
+      border: 2px solid #f0e4e7;
+      border-radius: 28px;
+      padding: 24px 26px;
+      box-shadow: 0 18px 40px rgba(81, 46, 48, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .s4-tl-kicker {
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #6b3f45;
+    }
+    .s4-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .s4-row {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .s4-dot {
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      background: #512e30;
+      color: #ffffff;
+      font-size: 30px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .s4-row-title {
+      font-size: 34px;
+      font-weight: 700;
+      color: #2a1a1c;
+      line-height: 1.12;
+    }
+    .s4-row-sub {
+      margin-top: 2px;
+      font-size: 30px;
+      font-weight: 500;
+      color: #5a393d;
+      line-height: 1.22;
+    }
+    .s4-pills {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .s4-pill {
+      background: #512e30;
+      color: #ffffff;
+      border-radius: 20px;
+      padding: 18px 18px;
+      font-size: 30px;
+      font-weight: 700;
+      text-align: center;
+      line-height: 1.2;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s4-pill-soft {
+      background: #ffffff;
+      color: #512e30;
+      border: 2px solid #f0e4e7;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene-4-track" data-width="1080" data-height="1920">
+    <div class="s4-bg" data-layout-ignore="true"></div>
+
+    <div id="s4-stage" class="clip s4-stage" data-start="0" data-duration="4.35" data-track-index="0">
+      <div id="s4-content" style="width:100%;display:flex;flex-direction:column;gap:24px;">
+        <div id="s4-top" class="s4-top-card">
+          <div class="s4-badge-row">
+            <span class="s4-confirmed-pill">✓ Order confirmed</span>
+            <span class="s4-date">Invoice ready</span>
+          </div>
+          <h2 class="s4-order-id">Order #PB-261231-G01</h2>
+        </div>
+
+        <div id="s4-tl" class="s4-timeline-card">
+          <p class="s4-tl-kicker">Live Order Tracking</p>
+          <div class="s4-steps">
+            <div id="s4-r1" class="s4-row">
+              <span class="s4-dot">✓</span>
+              <div>
+                <p class="s4-row-title">Order Confirmed</p>
+                <p class="s4-row-sub">Placed in minutes — no sign-in needed</p>
+              </div>
+            </div>
+
+            <div id="s4-r2" class="s4-row">
+              <span class="s4-dot">✓</span>
+              <div>
+                <p class="s4-row-title">Draft Preview &amp; Print</p>
+                <p class="s4-row-sub">Previewed before printing your pages</p>
+              </div>
+            </div>
+
+            <div id="s4-r3" class="s4-row">
+              <span class="s4-dot">✓</span>
+              <div>
+                <p class="s4-row-title">Dispatched with Courier</p>
+                <p class="s4-row-sub">Live parcel tracking at every step</p>
+              </div>
+            </div>
+
+            <div id="s4-r4" class="s4-row">
+              <span class="s4-dot">✓</span>
+              <div>
+                <p class="s4-row-title">Delivered to Your Door</p>
+                <p class="s4-row-sub">Delivery across Bangladesh</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="s4-pills" class="s4-pills">
+          <div class="s4-pill">30% Advance or Full Pay</div>
+          <div class="s4-pill s4-pill-soft">Your photos stay private.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+
+    // Scene 4 starts at 13.15s (beat-locked: 13.11s strong cue 0.98)
+    tl.fromTo("#s4-top", { opacity: 0, y: 30, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.40, ease: "expo.out" }, 0.04);
+    tl.fromTo("#s4-tl", { opacity: 0, y: 34 }, { opacity: 1, y: 0, duration: 0.42, ease: "expo.out" }, 0.24);
+
+    // Sequential tracking stages aligned to vol-12 beat grid (scene starts at 13.15s)
+    // beat-grid: row 1 at 13.64s (0.49s), row 2 at 14.20s (1.05s), row 3 at 14.73s (1.58s), row 4 at 15.29s (2.14s)
+    tl.fromTo("#s4-r1", { opacity: 0, x: -24 }, { opacity: 1, x: 0, duration: 0.34, ease: "expo.out" }, 0.46);
+    tl.fromTo("#s4-r2", { opacity: 0, x: -24 }, { opacity: 1, x: 0, duration: 0.34, ease: "expo.out" }, 1.00);
+    tl.fromTo("#s4-r3", { opacity: 0, x: -24 }, { opacity: 1, x: 0, duration: 0.34, ease: "expo.out" }, 1.54);
+    tl.fromTo("#s4-r4", { opacity: 0, x: -24 }, { opacity: 1, x: 0, duration: 0.34, ease: "expo.out" }, 2.08);
+
+    // Trust footer pills settle cleanly by 2.65s (1.4s+ settled read time)
+    tl.fromTo("#s4-pills", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.36, ease: "expo.out" }, 2.38);
+
+    // beat-locked: 17.47s strong cue (4.32s local) — warm exit into brand outro
+    tl.to("#s4-content", { opacity: 0, y: -28, duration: 0.24, ease: "power3.in" }, 4.06);
+
+    window.__timelines["scene-4-track"] = tl;
+    tl.seek(0);
+  </script>
+</template>

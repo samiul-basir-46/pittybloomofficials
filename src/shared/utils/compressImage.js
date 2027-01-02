@@ -16,10 +16,7 @@ const load = (src) =>
 
 const MAX_CANVAS_PIXELS = 8_000_000 // Stay well under iOS Safari's 16.7MP canvas cap
 
-export async function compressImage(file, maxSize = 1600, quality = 0.85) {
-  if (file.type === 'image/svg+xml' || file.type === 'image/gif') return readAsDataUrl(file)
-  const objectUrl = typeof URL?.createObjectURL === 'function' ? URL.createObjectURL(file) : ''
-  const src = objectUrl || await readAsDataUrl(file)
+export async function compressImageSrc(src, maxSize = 1600, quality = 0.85) {
   const canvas = document.createElement('canvas')
   try {
     const img = await load(src)
@@ -40,6 +37,16 @@ export async function compressImage(file, maxSize = 1600, quality = 0.85) {
   } finally {
     canvas.width = 0
     canvas.height = 0
+  }
+}
+
+export async function compressImage(file, maxSize = 1600, quality = 0.85) {
+  if (file.type === 'image/svg+xml' || file.type === 'image/gif') return readAsDataUrl(file)
+  const objectUrl = typeof URL?.createObjectURL === 'function' ? URL.createObjectURL(file) : ''
+  const src = objectUrl || await readAsDataUrl(file)
+  try {
+    return await compressImageSrc(src, maxSize, quality)
+  } finally {
     if (objectUrl) URL.revokeObjectURL(objectUrl)
   }
 }

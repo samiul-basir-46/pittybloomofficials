@@ -1,0 +1,399 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Crimson Text';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/wlp2gwHKFkZgtmSR3NB0oRJfbwhTIfFd3A.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Crimson Text';
+      font-style: normal;
+      font-weight: 600;
+      src: url('assets/fonts/wlppgwHKFkZgtmSR3NB0oRJXsCxGDNNQ9rJPfw.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 400 800;
+      src: url('assets/fonts/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5nw.woff2') format('woff2');
+    }
+
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: var(--brand-cream, #fbf6f7);
+      font-family: 'Inter', sans-serif;
+    }
+
+    .s1-stage {
+      position: absolute;
+      inset: 0;
+      background: var(--brand-cream, #fbf6f7);
+      overflow: hidden;
+    }
+
+    .s1-aura {
+      position: absolute;
+      inset: -160px;
+      background: radial-gradient(circle at 50% 42%, rgba(211, 166, 234, 0.28) 0%, rgba(225, 97, 145, 0.12) 34%, transparent 66%);
+      pointer-events: none;
+    }
+
+    /* Top editorial header band */
+    .s1-header {
+      position: absolute;
+      top: 96px;
+      left: 72px;
+      right: 72px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 18px;
+      z-index: 3;
+    }
+
+    .s1-url-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      height: 54px;
+      padding: 0 28px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1.5px solid #e7d5dc;
+      box-shadow: 0 6px 20px rgba(81, 46, 48, 0.08);
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: #512e30;
+    }
+
+    .s1-url-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 999px;
+      background: #e16191;
+    }
+
+    .s1-title {
+      font-family: 'Crimson Text', serif;
+      font-size: 76px;
+      font-weight: 600;
+      line-height: 1.04;
+      letter-spacing: -0.02em;
+      color: #2a1a1c;
+    }
+
+    .s1-sub {
+      font-size: 29px;
+      font-weight: 500;
+      line-height: 1.32;
+      color: #5c373c;
+    }
+
+    /* Phone showcase */
+    .s1-phone-wrap {
+      position: absolute;
+      top: 410px;
+      left: 214px;
+      width: 652px;
+      height: 1412px;
+      z-index: 4;
+      will-change: transform;
+    }
+
+    .s1-phone-shell {
+      position: relative;
+      width: 652px;
+      height: 1412px;
+      padding: 12px;
+      border-radius: 54px;
+      background: #2a1a1c;
+      box-shadow: 0 38px 86px rgba(81, 46, 48, 0.24), 0 10px 24px rgba(42, 26, 28, 0.14), inset 0 0 0 2px rgba(255, 255, 255, 0.15);
+    }
+
+    .s1-phone-screen {
+      position: relative;
+      width: 628px;
+      height: 1388px;
+      border-radius: 44px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+
+    .s1-status-bar {
+      position: relative;
+      height: 28px;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 28px;
+      z-index: 5;
+    }
+
+    .s1-status-time {
+      font-size: 13px;
+      font-weight: 700;
+      color: #2a1a1c;
+    }
+
+    .s1-notch {
+      width: 96px;
+      height: 18px;
+      border-radius: 999px;
+      background: #2a1a1c;
+    }
+
+    .s1-status-bars {
+      width: 38px;
+      height: 10px;
+      border-radius: 3px;
+      border: 1.5px solid #2a1a1c;
+      position: relative;
+    }
+
+    .s1-status-bars::after {
+      content: '';
+      position: absolute;
+      inset: 1.5px 6px 1.5px 1.5px;
+      background: #2a1a1c;
+      border-radius: 1px;
+    }
+
+    .s1-viewport {
+      position: relative;
+      width: 628px;
+      height: 1360px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+
+    .s1-screen-img {
+      display: block;
+      width: 628px;
+      height: 1360px;
+      object-fit: cover;
+      object-position: top center;
+    }
+
+    .s1-tap-ring {
+      position: absolute;
+      left: 424px;
+      top: 868px;
+      width: 68px;
+      height: 68px;
+      margin-left: -34px;
+      margin-top: -34px;
+      border-radius: 999px;
+      border: 4px solid #512e30;
+      background: rgba(225, 97, 145, 0.28);
+      pointer-events: none;
+      z-index: 8;
+    }
+
+    /* Exact PittyBloom Opening Animation veil (matches src/index.css .opening-intro) */
+    .s1-veil {
+      position: absolute;
+      inset: 0;
+      background: #512e30;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 10;
+      overflow: hidden;
+      will-change: transform;
+    }
+
+    .s1-veil-glow {
+      position: absolute;
+      inset: -20%;
+      background: radial-gradient(ellipse at center, rgba(225, 97, 145, 0.28), transparent 58%);
+      pointer-events: none;
+    }
+
+    .s1-veil-content {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+      padding: 0 110px;
+    }
+
+    .s1-flower {
+      position: relative;
+      width: 112px;
+      height: 112px;
+    }
+
+    .s1-petal {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 36px;
+      height: 48px;
+      margin-left: -18px;
+      margin-top: -24px;
+      border-radius: 70% 70% 48% 48%;
+      background: #e16191;
+    }
+
+    .s1-center {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 24px;
+      height: 24px;
+      margin-left: -12px;
+      margin-top: -12px;
+      border-radius: 999px;
+      background: #fcefee;
+    }
+
+    .s1-veil-name {
+      font-family: 'Crimson Text', serif;
+      font-size: 124px;
+      font-weight: 600;
+      letter-spacing: -0.03em;
+      line-height: 1;
+      color: #ffffff;
+    }
+
+    .s1-veil-name-accent {
+      color: #f3c4d4;
+    }
+
+    .s1-veil-tag {
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      line-height: 1.35;
+      text-transform: uppercase;
+      color: #f7dce5;
+      text-align: center;
+      max-width: 780px;
+    }
+
+    .s1-veil-progress-track {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 10px;
+      background: rgba(255, 255, 255, 0.14);
+      z-index: 3;
+    }
+
+    .s1-veil-progress-bar {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, #e16191, #d3a6ea);
+      transform-origin: left center;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s1-intro" data-width="1080" data-height="1920">
+    <div id="s1-stage" class="clip s1-stage" data-start="0" data-duration="4.39">
+      <div id="s1-aura" class="s1-aura" data-layout-ignore></div>
+
+      <div id="s1-header" class="s1-header">
+        <div id="s1-url-pill" class="s1-url-pill">
+          <span class="s1-url-dot" data-layout-ignore></span>
+          <span data-var-text="brand-url">pittybloomofficials.web.app</span>
+        </div>
+        <h1 id="s1-title" class="s1-title">Welcome to PittyBloom</h1>
+        <p id="s1-sub" class="s1-sub">Personalised keepsake gifts, crafted in Bangladesh</p>
+      </div>
+
+      <div id="s1-phone-wrap" class="s1-phone-wrap">
+        <div id="s1-phone-shell" class="s1-phone-shell">
+          <div class="s1-phone-screen">
+            <div class="s1-status-bar" data-layout-ignore>
+              <span class="s1-status-time">9:41</span>
+              <span class="s1-notch"></span>
+              <span class="s1-status-bars"></span>
+            </div>
+            <div class="s1-viewport" data-layout-allow-overflow>
+              <img
+                id="s1-screen-img"
+                class="s1-screen-img"
+                src="assets/screens/home-hero-slide2.png"
+                alt="PittyBloom live mobile homepage"
+              />
+              <div id="s1-tap-ring" class="s1-tap-ring" data-layout-ignore></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Opening Animation Veil -->
+      <div id="s1-veil" class="s1-veil" data-layout-allow-overflow>
+        <div id="s1-veil-glow" class="s1-veil-glow" data-layout-ignore></div>
+        <div id="s1-veil-content" class="s1-veil-content">
+          <div id="s1-flower" class="s1-flower" data-layout-ignore>
+            <span id="s1-p1" class="s1-petal"></span>
+            <span id="s1-p2" class="s1-petal"></span>
+            <span id="s1-p3" class="s1-petal"></span>
+            <span id="s1-p4" class="s1-petal"></span>
+            <span id="s1-center" class="s1-center"></span>
+          </div>
+          <div id="s1-veil-name" class="s1-veil-name">
+            Pitty<span class="s1-veil-name-accent">Bloom</span>
+          </div>
+          <p id="s1-veil-tag" class="s1-veil-tag">GIFTS THAT HOLD YOUR FAVOURITE MOMENTS</p>
+        </div>
+        <div class="s1-veil-progress-track" data-layout-ignore>
+          <div id="s1-veil-progress-bar" class="s1-veil-progress-bar"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const rmsArr = window.__PB_AUDIO_RMS || [];
+    const auraEl = document.getElementById('s1-aura');
+
+    // Opening flower petals (exact 4-petal bloom matching OpeningAnimation.jsx)
+    tl.fromTo('#s1-flower', { rotation: -30, scale: 0.72 }, { rotation: 0, scale: 1, duration: 1.0, ease: 'power3.out' }, 0.02);
+    tl.fromTo('#s1-p1', { rotation: 0, y: -12, scale: 0.2 }, { rotation: 0, y: -27, scale: 1, duration: 0.55, ease: 'power3.out' }, 0.08);
+    tl.fromTo('#s1-p2', { rotation: 90, x: 12, scale: 0.2 }, { rotation: 90, x: 27, scale: 1, duration: 0.55, ease: 'power3.out' }, 0.16);
+    tl.fromTo('#s1-p3', { rotation: 180, y: 12, scale: 0.2 }, { rotation: 180, y: 27, scale: 1, duration: 0.55, ease: 'power3.out' }, 0.24);
+    tl.fromTo('#s1-p4', { rotation: 270, x: -12, scale: 0.2 }, { rotation: 270, x: -27, scale: 1, duration: 0.55, ease: 'power3.out' }, 0.32);
+    tl.fromTo('#s1-center', { scale: 0 }, { scale: 1, duration: 0.35, ease: 'back.out(2)' }, 0.45);
+    tl.fromTo('#s1-veil-name', { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out' }, 0.12);
+    tl.fromTo('#s1-veil-tag', { opacity: 0, y: 10 }, { opacity: 1, y: 0, duration: 0.3, ease: 'power2.out' }, 0.16);
+    tl.fromTo('#s1-veil-progress-bar', { scaleX: 0 }, { scaleX: 1, duration: 1.55, ease: 'power2.inOut' }, 0.1);
+
+    // Prepare homepage reveal behind veil
+    tl.fromTo('#s1-header', { opacity: 0, y: 24, force3D: true }, { opacity: 1, y: 0, force3D: true, duration: 0.56, ease: 'power3.out' }, 1.98);
+    tl.fromTo('#s1-phone-wrap', { opacity: 0, y: 52, scale: 0.96, force3D: true }, { opacity: 1, y: 0, scale: 1, force3D: true, duration: 0.68, ease: 'power3.out' }, 1.88);
+
+    // Opening veil lifts smoothly at 1.82s -> reveals live homepage
+    tl.fromTo('#s1-veil', { y: 0, opacity: 1, force3D: true }, { y: -1960, opacity: 1, force3D: true, duration: 0.72, ease: 'power3.inOut' }, 1.82);
+
+    // Subtle simulated tap pulse on "Explore Products ->" on beat-grid 3.82s
+    // beat-grid: 3.82s
+    tl.fromTo('#s1-tap-ring', { opacity: 0, scale: 0.45, force3D: true }, { opacity: 0.95, scale: 1, force3D: true, duration: 0.16, ease: 'power3.out' }, 3.82);
+    tl.to('#s1-tap-ring', { opacity: 0, scale: 1.55, force3D: true, duration: 0.3, ease: 'power2.out' }, 3.98);
+
+    // Subtle music-reactive glow modulation (60fps deterministic)
+    tl.to({}, {
+      duration: 4.39,
+      onUpdate: function () {
+        if (!auraEl || !rmsArr.length) return;
+        const idx = Math.min(rmsArr.length - 1, Math.max(0, Math.round(tl.time() * 60)));
+        const rms = rmsArr[idx] || 0;
+        auraEl.style.opacity = String((0.75 + rms * 0.25).toFixed(3));
+      },
+    }, 0);
+
+    window.__timelines['s1-intro'] = tl;
+  </script>
+</template>

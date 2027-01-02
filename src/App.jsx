@@ -2,6 +2,8 @@ import { Suspense, lazy, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import Layout from './shared/layout/Layout'
 import ScrollToTop from './shared/layout/ScrollToTop'
+import RouteSeo from './shared/seo/RouteSeo'
+import { RoutePageSkeleton } from './shared/ui/Skeletons'
 import HomePage from './pages/home/HomePage'
 import MagazinesPage from './pages/magazines/MagazinesPage'
 import MagazineDetailPage from './pages/magazine-detail/MagazineDetailPage'
@@ -58,6 +60,7 @@ const PolaroidSettingsPage = lazy(() => import('./admin/PolaroidSettingsPage'))
 const PhotoStripSettingsPage = lazy(() => import('./admin/PhotoStripSettingsPage'))
 const AddOrderPage = lazy(() => import('./admin/AddOrderPage'))
 const StickerSettingsPage = lazy(() => import('./admin/StickerSettingsPage'))
+const ProductStockPage = lazy(() => import('./admin/ProductStockPage'))
 const MixMagazinePage = lazy(() => import('./pages/mix-magazine/MixMagazinePage'))
 import { AdminAuthProvider } from './admin/AdminAuthContext'
 import { notifyVisitorRoute, startVisitorTracking } from './shared/services/visitorAnalytics'
@@ -74,7 +77,8 @@ export default function App() {
   return (
     <>
       <ScrollToTop />
-      <Suspense fallback={<div className="min-h-screen" />}>
+      <RouteSeo />
+      <Suspense fallback={<RoutePageSkeleton />}>
       <Routes>
         <Route path="mix-magazine" element={<MixMagazinePage />} />
         <Route path="admin/login" element={<AdminAuthProvider><AdminLoginPage /></AdminAuthProvider>} />
@@ -149,6 +153,7 @@ export default function App() {
           <Route path="polaroid-settings" element={<PolaroidSettingsPage />} />
           <Route path="photo-strip-designs" element={<PhotoStripSettingsPage />} />
           <Route path="sticker-settings" element={<StickerSettingsPage />} />
+          <Route path="product-stock" element={<ProductStockPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
       </Routes>

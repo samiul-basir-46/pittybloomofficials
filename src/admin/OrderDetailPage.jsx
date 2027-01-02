@@ -5,6 +5,7 @@ import SmartImage from '../shared/ui/SmartImage'
 import useAsync from '../shared/hooks/useAsync'
 import { addonsApi, getMagazines, getOrderSettings, ordersApi } from '../shared/services/contentService'
 import { formatPrice } from '../shared/utils/format'
+import { itemDisplayQty, itemQtyBadge } from '../shared/utils/orders'
 import { whatsappNumber } from '../shared/utils/social'
 import { getUrgency } from '../shared/utils/urgency'
 import { inputClass } from './classes'
@@ -15,7 +16,7 @@ import { adminAuth } from '../shared/services/firebaseClient'
 import { useAdminAuth } from './AdminAuthContext'
 import { longDate } from '../pages/order/lib/pricing'
 import { checkSteadfastFraud, clearUnauthorizedWebhookLogs, createSteadfastConsignment, evaluateFraudRisk, fetchSteadfastWebhookLogs, normalizeBangladeshPhone, refreshSteadfastStatus } from './steadfastApi'
-import { dispatchOrder, hasShipment } from './dispatchFlow'
+import { dispatchOrder, hasManualOrderAddress, hasShipment, isManualAdminOrder } from './dispatchFlow'
 import { courierStatusMeta, safeSteadfastTrackingUrl } from '../shared/utils/steadfastTracking'
 import { downloadPhotoZip } from './photoZip'
 import { copyText } from './clipboard'
@@ -182,12 +183,25 @@ function OrderItem({ item, index, image, onDownloadPhotos, zipLoading }) {
                     : item.id === 'sticker' || /sticker/i.test(itemName) ? 'Sticker'
                       : item.kind === 'product' || !item.kind ? 'Product' : item.kind
   const magazine = item.kind === 'magazine'
+  const displayQty = itemDisplayQty(item)
+  const qtyBadgeText = itemQtyBadge(item)
+  const borderColorName = String(
+    item.meta?.borderColor
+    || item.details?.find((row) => /^border\s*colou?r$/i.test(row.label))?.value
+    || '',
+  ).trim()
+  const borderColorHex = String(item.meta?.borderColorHex || '').trim()
   return <article className="overflow-hidden rounded-xl border border-sand bg-[#fffefa]">
     <div className="flex items-center gap-3 p-4 sm:px-5">
       <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand text-xs font-semibold text-white">{index + 1}</span>
       <div className={`${magazine ? 'h-20 w-16' : 'size-12'} shrink-0 overflow-hidden rounded-lg bg-cream`}><SmartImage src={item.image || image} alt={item.name} /></div>
-      <div className="min-w-0 flex-1"><p className="truncate font-semibold">{item.name}</p><div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink/60"><span className="rounded-full bg-sand/70 px-2 py-0.5">{label}</span>{item.optionLabel && <span>{item.optionLabel}</span>}</div></div>
-      <div className="shrink-0 text-right"><p className="text-xs text-ink/55">Qty {item.qty}</p><p className="font-semibold">{formatPrice(item.price * item.qty)}</p></div>
+      <div className="min-w-0 flex-1"><p className="truncate font-semibold">{item.name}</p><div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink/60"><span className="rounded-full bg-sand/70 px-2 py-0.5">{label}</span>{borderColorName && <span className="inline-flex items-center gap-1.5 rounded-full border border-brand/20 bg-cream px-2 py-0.5 font-medium text-brand">{borderColorHex && <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full border border-black/15" style={{ backgroundColor: borderColorHex }} />}<span>{borderColorName} border</span></span>}{item.optionLabel && <span>{item.optionLabel}</span>}</div></div>
+      <div className="shrink-0 text-right">
+        <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold tabular-nums sm:text-sm ${displayQty > 1 ? 'border-amber-300 bg-amber-100 text-amber-950 shadow-xs' : 'border-sand bg-cream text-ink/80'}`}>
+          {qtyBadgeText}
+        </span>
+        <p className="mt-1 font-semibold">{formatPrice(item.price * item.qty)}</p>
+      </div>
     </div>
     {(item.details?.length > 0 || item.note || item.photos || item.design) && <div className="border-t border-sand px-4 pb-4 sm:px-5">
       {item.design?.custom && <div className="mt-4 rounded-lg border border-brand/30 bg-cream p-3 text-sm"><p className="font-semibold text-brand">Customer's own design</p><p className="mt-0.5 text-ink/70">No template chosen. Print the uploaded picture exactly as it was sent.</p></div>}
@@ -316,6 +330,8 @@ export default function OrderDetailPage() {
   const [editError, setEditError] = useState('')
   const [zipLoading, setZipLoading] = useState('')
   const [dispatchForm, setDispatchForm] = useState(null)
+  const [dispatchError, setDispatchError] = useState('')
+  const [addressPrompt, setAddressPrompt] = useState(null)
   const [dispatching, setDispatching] = useState(false)
   const [refreshingStatus, setRefreshingStatus] = useState(false)
   const [copiedTrackingCode, setCopiedTrackingCode] = useState(false)
@@ -340,10 +356,12 @@ export default function OrderDetailPage() {
   if (orders.error || !order) return <div>{back}<div className="rounded-2xl border border-dashed border-sand bg-white py-16 text-center"><p className="font-semibold">{orders.error ? 'The order could not be loaded.' : 'Order not found.'}</p><p className="mt-1 text-sm text-ink/60">{orders.error ? 'Please refresh the page.' : 'It may have been deleted.'}</p></div></div>
 
   const c = order.customer ?? {}
+  const manualOrder = isManualAdminOrder(order)
+  const missingManualAddress = manualOrder && !hasManualOrderAddress(order)
   const settings = settingsData.data ?? {}
   const urgency = getUrgency(order, settings, now)
   const allItems = order.items ?? []
-  const itemCount = allItems.reduce((sum, item) => sum + (Number(item.qty) || 0), 0)
+  const itemCount = allItems.reduce((sum, item) => sum + itemDisplayQty(item), 0)
   const summary = formatOrderSummary(order, settings, now)
   const changeStatus = async (status) => {
     if (actionBusyRef.current) return false
@@ -453,6 +471,11 @@ export default function OrderDetailPage() {
         return
       }
       const updatedOrderForPayment = { ...order, items }
+      const editedStreet = String(editForm.address ?? '').trim()
+      const editedCity = String(editForm.city ?? '').trim()
+      const editedFullAddress = manualOrder
+        ? (editedStreet ? [editedStreet, editedCity].filter(Boolean).join(', ') : '')
+        : [editForm.address, editForm.city].filter(Boolean).join(', ')
       await ordersApi.save({
         ...order,
         trackingUrl,
@@ -466,11 +489,16 @@ export default function OrderDetailPage() {
           note: editForm.note,
           recipient: editForm.recipient,
           deliveryPhone: editForm.deliveryPhone,
-          address: [editForm.address, editForm.city].filter(Boolean).join(', '),
+          address: editedFullAddress,
+          ...(manualOrder ? { deliveryAddress: editedStreet } : {}),
         },
         items,
         ...totals,
-        deliveryInfo: { ...deliveryInfo, phone: editForm.deliveryPhone || editForm.phone },
+        deliveryInfo: {
+          ...deliveryInfo,
+          phone: editForm.deliveryPhone || editForm.phone,
+          ...(manualOrder ? { address: editedStreet } : {}),
+        },
         delivery,
         deliveryCharge,
         rushCharge,
@@ -509,22 +537,85 @@ export default function OrderDetailPage() {
     setEditError('')
     setEditing(true)
   }
-  const openDispatch = () => {
+  const buildDispatchDraft = (addressOverride = c.address || '') => {
     const phone = String(c.deliveryPhone || c.phone || '').replace(/\D/g, '')
     const localPhone = phone.startsWith('8801') ? phone.slice(2) : phone
     const altBd = c.phone && c.phone !== (c.deliveryPhone || c.phone) ? normalizeBangladeshPhone(c.phone) : ''
-    setDispatchForm({
+    return {
       recipient_name: c.recipient || c.name || '',
       recipient_phone: localPhone,
       alternative_phone: altBd,
-      recipient_address: c.address || '',
+      recipient_address: addressOverride,
       cod_amount: String(Math.max(0, (Number(order.total) || 0) - (Number(order.advancePaid) || 0))),
       note: '',
+    }
+  }
+  const openAddressPrompt = () => {
+    setAddressPrompt({
+      address: '',
+      city: order.deliveryInfo?.city ?? '',
+      error: '',
+      saving: false,
     })
+  }
+  const openDispatch = () => {
+    if (missingManualAddress) {
+      openAddressPrompt()
+      return
+    }
+    setDispatchError('')
+    setDispatchForm(buildDispatchDraft())
+  }
+  const saveManualAddress = async ({ continueToDispatch = true } = {}) => {
+    if (!addressPrompt || addressPrompt.saving || actionBusyRef.current) return
+    const street = String(addressPrompt.address || '').trim()
+    const city = String(addressPrompt.city || '').trim()
+    if (!street) {
+      setAddressPrompt((current) => current && ({ ...current, error: 'Please enter the customer\'s delivery address before dispatching.' }))
+      return
+    }
+    actionBusyRef.current = true
+    setAddressPrompt((current) => current && ({ ...current, error: '', saving: true }))
+    const fullAddress = [street, city].filter(Boolean).join(', ')
+    try {
+      await ordersApi.save({
+        ...order,
+        customer: {
+          ...c,
+          address: fullAddress,
+          deliveryAddress: street,
+        },
+        deliveryInfo: {
+          ...(order.deliveryInfo ?? {}),
+          address: street,
+          city,
+        },
+      })
+      await orders.reload()
+      setAddressPrompt(null)
+      setNotice({ type: 'ok', text: 'Delivery address saved.' })
+      if (continueToDispatch) {
+        setDispatchError('')
+        setDispatchForm(buildDispatchDraft(fullAddress))
+      }
+    } catch {
+      setAddressPrompt((current) => current && ({
+        ...current,
+        saving: false,
+        error: 'Could not save the delivery address. Please try again.',
+      }))
+    } finally {
+      actionBusyRef.current = false
+    }
   }
   const submitDispatch = async (event) => {
     event.preventDefault()
     if (!dispatchForm || dispatching) return
+    setDispatchError('')
+    if (manualOrder && !String(dispatchForm.recipient_address || '').trim()) {
+      setDispatchError('Delivery address is required before dispatching this manual order.')
+      return
+    }
     setDispatching(true)
     setNotice({ type: '', text: '' })
     const outcome = await dispatchOrder({ order, form: dispatchForm, email: c.email || '', createConsignment: createSteadfastConsignment, recordShipment: ordersApi.recordShipment })
@@ -532,8 +623,11 @@ export default function OrderDetailPage() {
       if (outcome.ok) {
         try { await orders.reload() } catch { /* the shipment is saved; a stale list is refreshed on the next load */ }
         setDispatchForm(null)
+        setDispatchError('')
         const successText = `Parcel created at Steadfast! Tracking: ${outcome.fields.trackingNumber}${outcome.fields.consignmentId ? ` · Consignment #${outcome.fields.consignmentId}` : ''}.`
         setNotice({ type: 'ok', text: successText })
+      } else if (outcome.stage === 'validation') {
+        setDispatchError(outcome.message)
       } else {
         setNotice({ type: outcome.stage === 'save' ? 'warn' : 'error', text: outcome.message })
         if (outcome.stage !== 'courier') setDispatchForm(null)
@@ -864,7 +958,21 @@ export default function OrderDetailPage() {
         <Card title="Delivery">
           <div className="space-y-4">
             <LabelValue label="Recipient">{c.recipient || c.name}</LabelValue>
-            <LabelValue label="Address">{c.address}</LabelValue>
+            {missingManualAddress ? (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/85 p-3 text-xs text-amber-950">
+                <p className="font-semibold">Delivery address not added yet</p>
+                <p className="mt-1 leading-relaxed text-amber-900/80">Add the customer's address before dispatching this manual order to Steadfast.</p>
+                <button
+                  type="button"
+                  onClick={openAddressPrompt}
+                  className="mt-2.5 inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-950 transition hover:bg-amber-100/70"
+                >
+                  <MapPin size={13} /> Add address
+                </button>
+              </div>
+            ) : (
+              <LabelValue label="Address">{c.address}</LabelValue>
+            )}
             <LabelValue label="Phone">{c.deliveryPhone || c.phone ? <a href={`tel:${c.deliveryPhone || c.phone}`} className="text-brand hover:underline">{c.deliveryPhone || c.phone}</a> : ''}</LabelValue>
             <LabelValue label="Delivery date">{order.deliveryInfo?.date ? <span className="inline-flex items-center gap-1.5"><Package size={15} />{(order.delivery || '').split(' · ').slice(1).join(' · ') || order.deliveryInfo.date}</span> : order.delivery}</LabelValue>
             {order.deliveryInfo?.locationLabel && <LabelValue label="Delivery area"><span className="inline-flex items-center gap-1.5"><MapPin size={15} />{order.deliveryInfo.locationLabel}{cityText(order) ? ` · ${cityText(order)}` : ''}</span></LabelValue>}
@@ -985,7 +1093,7 @@ export default function OrderDetailPage() {
 
         <Card title="Payment summary" aside={(() => { const p = paymentSummaryFor(order); return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${p.meta.pill}`}>{p.meta.label}</span> })()}>
           <dl className="space-y-0 text-sm">
-            {allItems.map((item, index) => <div key={`${item.id}-${index}`} className="flex justify-between gap-3 border-b border-dashed border-sand py-2"><dt className="min-w-0 text-ink/65">{item.name} × {item.qty}</dt><dd className="shrink-0 font-medium">{formatPrice(item.price * item.qty)}</dd></div>)}
+            {allItems.map((item, index) => <div key={`${item.id}-${index}`} className="flex justify-between gap-3 border-b border-dashed border-sand py-2"><dt className="min-w-0 text-ink/65">{item.name} × <strong className={itemDisplayQty(item) > 1 ? 'font-bold text-ink' : 'font-medium'}>{itemDisplayQty(item)}</strong></dt><dd className="shrink-0 font-medium">{formatPrice(item.price * item.qty)}</dd></div>)}
             <div className="flex justify-between gap-3 border-b border-dashed border-sand py-2"><dt className="font-semibold">Product price</dt><dd className="font-medium">{formatPrice(subtotal)}</dd></div>
             {order.deliveryInfo && <div className="flex justify-between gap-3 border-b border-dashed border-sand py-2"><dt className="text-ink/65">Delivery charge</dt><dd>{formatPrice(order.deliveryCharge || 0)}</dd></div>}
             {!!order.rushCharge && <div className="flex justify-between gap-3 py-2"><dt className="text-ink/65">Rush delivery</dt><dd>{formatPrice(order.rushCharge)}</dd></div>}
@@ -1018,13 +1126,13 @@ export default function OrderDetailPage() {
         <button type="button" onClick={closeEditor} className="rounded-lg px-3 py-1.5 text-sm font-medium hover:bg-cream">Close</button>
       </div>
       <fieldset className="grid gap-3 sm:grid-cols-2"><legend className="mb-2 text-xs font-semibold uppercase tracking-widest text-ink/60">Customer</legend>
-        {[['name','Customer name','text'],['phone','WhatsApp number','tel'],['instagram','Instagram','text'],['email','Email','email'],['recipient','Delivery recipient','text'],['deliveryPhone','Delivery phone number','tel'],['address','Delivery address','text'],['city','City / district','text']].map(([key,label,type]) => <label key={key} className="block text-xs text-ink/60">{label}<input type={type} className={`${inputClass} mt-1`} value={editForm[key]} onChange={(e) => setEditForm({ ...editForm, [key]: e.target.value })} /></label>)}
-        <label className="block text-xs text-ink/60 sm:col-span-2">Customer note<textarea rows={3} className={`${inputClass} mt-1`} value={editForm.note} onChange={(e) => setEditForm({ ...editForm, note: e.target.value })} /></label>
+        {[['name','Customer name','text'],['phone','WhatsApp number','tel'],['instagram','Instagram','text'],['email','Email','email'],['recipient','Delivery recipient','text'],['deliveryPhone','Delivery phone number','tel'],['address','Delivery address','text'],['city','City / district','text']].map(([key,label,type]) => <label key={key} className="block text-xs text-ink/60">{label}<input type={type} className={`${inputClass} mt-1`} value={editForm[key]} onChange={(e) => { setEditError(''); setEditForm({ ...editForm, [key]: e.target.value }) }} /></label>)}
+        <label className="block text-xs text-ink/60 sm:col-span-2">Customer note<textarea rows={3} className={`${inputClass} mt-1`} value={editForm.note} onChange={(e) => { setEditError(''); setEditForm({ ...editForm, note: e.target.value }) }} /></label>
       </fieldset>
       <fieldset className="grid gap-3 sm:grid-cols-2"><legend className="mb-2 text-xs font-semibold uppercase tracking-widest text-ink/60">Delivery</legend>
-        <label className="block text-xs text-ink/60">Delivery area<input className={`${inputClass} mt-1`} value={editForm.locationLabel} onChange={(e) => setEditForm({ ...editForm, locationLabel: e.target.value })} /></label>
-        <label className="block text-xs text-ink/60">Delivery date<input type="date" className={`${inputClass} mt-1 block min-h-[44px] min-w-0 appearance-none`} value={editForm.deliveryDate} onChange={(e) => setEditForm({ ...editForm, deliveryDate: e.target.value })} /></label>
-        <label className="block text-xs text-ink/60 sm:col-span-2">Steadfast tracking link<input type="url" placeholder="Paste the tracking link from Steadfast SMS" className={`${inputClass} mt-1`} value={editForm.trackingUrl} onChange={(e) => setEditForm({ ...editForm, trackingUrl: e.target.value })} /><span className="mt-1 block text-[11px] text-ink/50">Customers can open this link directly from My Orders.</span></label>
+        <label className="block text-xs text-ink/60">Delivery area<input className={`${inputClass} mt-1`} value={editForm.locationLabel} onChange={(e) => { setEditError(''); setEditForm({ ...editForm, locationLabel: e.target.value }) }} /></label>
+        <label className="block text-xs text-ink/60">Delivery date<input type="date" className={`${inputClass} mt-1 block min-h-[44px] min-w-0 appearance-none`} value={editForm.deliveryDate} onChange={(e) => { setEditError(''); setEditForm({ ...editForm, deliveryDate: e.target.value }) }} /></label>
+        <label className="block text-xs text-ink/60 sm:col-span-2">Steadfast tracking link<input type="url" placeholder="Paste the tracking link from Steadfast SMS" className={`${inputClass} mt-1`} value={editForm.trackingUrl} onChange={(e) => { setEditError(''); setEditForm({ ...editForm, trackingUrl: e.target.value }) }} /><span className="mt-1 block text-[11px] text-ink/50">Customers can open this link directly from My Orders.</span></label>
       </fieldset>
       <fieldset className="space-y-3">
         <legend className="sr-only">Items and Prices</legend>
@@ -1147,17 +1255,112 @@ export default function OrderDetailPage() {
       {editError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{editError}</p>}
       <div className="flex justify-end gap-2 border-t border-sand pt-4"><button type="button" onClick={closeEditor} className="min-h-11 rounded-xl border border-sand px-4 text-sm">Cancel</button><button type="submit" className="min-h-11 rounded-xl bg-brand px-4 text-sm font-semibold text-white">Save changes</button></div>
     </form></div>}
+    {addressPrompt && (
+      <div role="dialog" aria-modal="true" aria-labelledby="missing-address-title" className="fixed inset-0 z-[85] grid place-items-center bg-black/55 p-4">
+        <form
+          noValidate
+          onSubmit={(event) => { event.preventDefault(); void saveManualAddress({ continueToDispatch: true }) }}
+          className="max-h-[90dvh] w-full max-w-lg space-y-4 overflow-y-auto overscroll-contain rounded-2xl border border-sand bg-[#fdfcf9] p-5 shadow-xl sm:p-6"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-amber-100 text-amber-800">
+                <MapPin size={19} />
+              </span>
+              <div>
+                <h2 id="missing-address-title" className="font-serif text-2xl leading-tight">Delivery address required</h2>
+                <p className="mt-1 text-xs leading-relaxed text-ink/65">
+                  This manual order ({order.id}) does not have a delivery address yet. Add the customer's full address before dispatching to Steadfast.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={addressPrompt.saving}
+              onClick={() => setAddressPrompt(null)}
+              className="rounded-lg px-2.5 py-1 text-sm hover:bg-cream disabled:opacity-50"
+            >
+              Close
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            <label className="block text-xs font-medium text-ink/75">
+              Delivery address <span className="text-brand">*</span>
+              <textarea
+                autoFocus
+                rows={3}
+                placeholder="House, road, area, thana..."
+                className={`${inputClass} mt-1 ${addressPrompt.error ? '!border-red-400 focus:!border-red-500' : ''}`}
+                value={addressPrompt.address}
+                onChange={(event) => {
+                  const value = event.target.value
+                  setAddressPrompt((current) => current && ({ ...current, address: value, error: '' }))
+                }}
+              />
+            </label>
+            <label className="block text-xs font-medium text-ink/75">
+              City / district (optional)
+              <input
+                type="text"
+                placeholder="e.g. Dhaka, Chattogram, Cumilla"
+                className={`${inputClass} mt-1`}
+                value={addressPrompt.city}
+                onChange={(event) => {
+                  const value = event.target.value
+                  setAddressPrompt((current) => current && ({ ...current, city: value, error: '' }))
+                }}
+              />
+            </label>
+          </div>
+
+          {addressPrompt.error && (
+            <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">
+              {addressPrompt.error}
+            </p>
+          )}
+
+          <div className="flex flex-wrap justify-end gap-2 border-t border-sand pt-4">
+            <button
+              type="button"
+              disabled={addressPrompt.saving}
+              onClick={() => setAddressPrompt(null)}
+              className="min-h-11 rounded-xl border border-sand px-4 text-sm font-medium hover:bg-cream disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={addressPrompt.saving}
+              onClick={() => void saveManualAddress({ continueToDispatch: false })}
+              className="min-h-11 rounded-xl border border-brand/30 bg-white px-4 text-sm font-semibold text-brand hover:bg-cream disabled:opacity-50"
+            >
+              {addressPrompt.saving ? 'Saving…' : 'Save address'}
+            </button>
+            <button
+              type="submit"
+              disabled={addressPrompt.saving}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
+            >
+              {addressPrompt.saving ? <LoaderCircle size={15} className="animate-spin" /> : null}
+              {addressPrompt.saving ? 'Saving…' : 'Save & continue to dispatch'}
+            </button>
+          </div>
+        </form>
+      </div>
+    )}
     {dispatchForm && <div role="dialog" aria-modal="true" aria-labelledby="steadfast-title" className="fixed inset-0 z-[80] grid place-items-center bg-black/50 p-4"><form onSubmit={submitDispatch} className="max-h-[90dvh] w-full max-w-xl space-y-4 overflow-y-auto overscroll-contain rounded-2xl border border-sand bg-[#fdfcf9] p-5 shadow-xl sm:p-6">
-      <div className="flex items-center justify-between"><div><h2 id="steadfast-title" className="font-serif text-2xl">Steadfast dispatch</h2><p className="text-xs text-ink/55">Order {order.id} · Review courier details</p></div><button type="button" disabled={dispatching} onClick={() => setDispatchForm(null)} className="rounded-lg px-3 py-1 text-sm hover:bg-cream">Close</button></div>
+      <div className="flex items-center justify-between"><div><h2 id="steadfast-title" className="font-serif text-2xl">Steadfast dispatch</h2><p className="text-xs text-ink/55">Order {order.id} · Review courier details</p></div><button type="button" disabled={dispatching} onClick={() => { setDispatchForm(null); setDispatchError('') }} className="rounded-lg px-3 py-1 text-sm hover:bg-cream">Close</button></div>
       <p className="rounded-xl bg-cream p-3 text-sm">Advance paid: <strong>{formatPrice(order.advancePaid || 0)}</strong> · Due on delivery: <strong>{formatPrice(Math.max(0, (Number(order.total) || 0) - (Number(order.advancePaid) || 0)))}</strong></p>
       <FraudCheckCard phone={dispatchForm.recipient_phone} />
       <div className="grid gap-3 sm:grid-cols-2">
-        {[['recipient_name','Recipient name','text'],['recipient_phone','Recipient phone','tel'],['alternative_phone','Alternative phone (optional)','tel'],['cod_amount','Cash on delivery amount (৳)','number']].map(([key,label,type]) => <label key={key} className="block text-xs text-ink/60">{label}<input required={key !== 'alternative_phone'} min={type === 'number' ? '0' : undefined} step={type === 'number' ? '1' : undefined} className={`${inputClass} mt-1`} type={type} value={dispatchForm[key]} onChange={(e) => setDispatchForm({ ...dispatchForm, [key]: e.target.value })} /></label>)}
-        <label className="block text-xs text-ink/60 sm:col-span-2">Delivery address<textarea required rows={3} className={`${inputClass} mt-1`} value={dispatchForm.recipient_address} onChange={(e) => setDispatchForm({ ...dispatchForm, recipient_address: e.target.value })} /></label>
-        <label className="block text-xs text-ink/60 sm:col-span-2">Courier rider note (optional)<textarea rows={2} placeholder="Leave blank if there is no rider note" className={`${inputClass} mt-1`} value={dispatchForm.note} onChange={(e) => setDispatchForm({ ...dispatchForm, note: e.target.value })} /></label>
+        {[['recipient_name','Recipient name','text'],['recipient_phone','Recipient phone','tel'],['alternative_phone','Alternative phone (optional)','tel'],['cod_amount','Cash on delivery amount (৳)','number']].map(([key,label,type]) => <label key={key} className="block text-xs text-ink/60">{label}<input required={key !== 'alternative_phone'} min={type === 'number' ? '0' : undefined} step={type === 'number' ? '1' : undefined} className={`${inputClass} mt-1`} type={type} value={dispatchForm[key]} onChange={(e) => { setDispatchError(''); setDispatchForm({ ...dispatchForm, [key]: e.target.value }) }} /></label>)}
+        <label className="block text-xs text-ink/60 sm:col-span-2">Delivery address<textarea required rows={3} className={`${inputClass} mt-1 ${dispatchError ? '!border-red-400 focus:!border-red-500' : ''}`} value={dispatchForm.recipient_address} onChange={(e) => { setDispatchError(''); setDispatchForm({ ...dispatchForm, recipient_address: e.target.value }) }} /></label>
+        <label className="block text-xs text-ink/60 sm:col-span-2">Courier rider note (optional)<textarea rows={2} placeholder="Leave blank if there is no rider note" className={`${inputClass} mt-1`} value={dispatchForm.note} onChange={(e) => { setDispatchError(''); setDispatchForm({ ...dispatchForm, note: e.target.value }) }} /></label>
       </div>
+      {dispatchError && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-medium text-red-700">{dispatchError}</p>}
       <p className="rounded-xl bg-cream p-3 text-xs leading-relaxed text-ink/60">This will create a real Steadfast consignment and mark the order as Shipped after the courier confirms it.</p>
-      <div className="flex justify-end gap-2 border-t border-sand pt-4"><button type="button" disabled={dispatching} onClick={() => setDispatchForm(null)} className="min-h-11 rounded-xl border border-sand px-4 text-sm">Cancel</button><button type="submit" disabled={dispatching} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white disabled:opacity-50">{dispatching ? 'Dispatching…' : 'Confirm & dispatch'}</button></div>
+      <div className="flex justify-end gap-2 border-t border-sand pt-4"><button type="button" disabled={dispatching} onClick={() => { setDispatchForm(null); setDispatchError('') }} className="min-h-11 rounded-xl border border-sand px-4 text-sm">Cancel</button><button type="submit" disabled={dispatching} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white disabled:opacity-50">{dispatching ? 'Dispatching…' : 'Confirm & dispatch'}</button></div>
     </form></div>}
     {notice.text && (
       <div

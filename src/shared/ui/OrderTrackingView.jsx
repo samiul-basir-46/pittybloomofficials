@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { AlertCircle, AlertTriangle, Check, ChevronRight, Clock3, Copy, ExternalLink, MapPin, Package, ShieldCheck, Truck, Wallet } from 'lucide-react'
 import InvoiceButton from '../invoice/InvoiceButton'
 import { formatPrice } from '../utils/format'
+import { itemDisplayQty } from '../utils/orders'
 import { hasMagazineItem } from '../utils/orderCategory'
 import { PAYMENT_STATUS, paymentSummaryFor } from '../utils/advancePayment'
 import {
@@ -355,7 +356,7 @@ export default function OrderTrackingView({ order, helpUrl, breadcrumbLabel = 'M
               </div>
               {item.note && <p className="mt-1 text-sm text-[#6B665C]">{item.note}</p>}
             </div>
-            <span className="shrink-0 text-sm font-medium">× {item.qty}</span>
+            <span className="shrink-0 text-sm font-semibold">× {itemDisplayQty(item)}</span>
           </div>
         ))}
         {!items.length && <p className="text-sm text-[#6B665C]">No item details available.</p>}

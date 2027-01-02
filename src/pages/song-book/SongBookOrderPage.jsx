@@ -17,6 +17,9 @@ import { ordersApi, getSongBook, getOrderSettings } from '../../shared/services/
 import { savedDrafts, newDraftId } from '../order/lib/savedDrafts'
 import { useCart } from '../../shared/context/CartContext'
 import useAsync from '../../shared/hooks/useAsync'
+import useProductStock from '../../shared/hooks/useProductStock'
+import { StockOutOrderBlock } from '../../shared/ui/StockOutNotice'
+import { isItemInactive } from '../../shared/utils/productStock'
 import { formatPrice } from '../../shared/utils/format'
 import { useAuth } from '../../shared/context/AuthContext'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
@@ -43,6 +46,7 @@ export default function SongBookOrderPage() {
   const { items: cartItems, put: putCartItem, replace: replaceCartItem, remove: removeCartItem } = useCart()
   const bookQuery = useAsync(() => getSongBook(id), [id])
   const settingsQuery = useAsync(getOrderSettings)
+  const { loading: stockLoading, isStockOut, noteFor } = useProductStock()
   const ownOrdersQuery = useAsync(() => (user?.uid && ordersApi?.mine ? ordersApi.mine(user.uid).catch(() => []) : Promise.resolve([])), [user?.uid])
   const book = bookQuery.data
   const settings = settingsQuery.data ?? {}
@@ -165,7 +169,8 @@ export default function SongBookOrderPage() {
     } finally { setBusy(false) }
   }
 
-  if (bookQuery.loading || settingsQuery.loading || resumeQuery.loading) return <p className="py-32 text-center text-ink/60">Loading your Song Book order…</p>
+  if (bookQuery.loading || settingsQuery.loading || resumeQuery.loading || stockLoading) return <p className="py-32 text-center text-ink/60">Loading your Song Book order…</p>
+  if ((isStockOut('songBooks') || isItemInactive(book)) && !success) return <StockOutOrderBlock productName={book?.title || 'Song Books'} note={noteFor('songBooks')} backTo="/song-books" backLabel="Back to Song Books" />
   if (bookQuery.error || settingsQuery.error) return <p className="py-32 text-center text-red-700">Could not load Song Book order settings.</p>
   if (!book) return <Container className="py-20"><Card className="mx-auto max-w-xl text-center"><h1 className="font-serif text-3xl">Song Book not found</h1><Button as={Link} to="/song-books" className="mt-6">Browse Song Books</Button></Card></Container>
   if (success) {

@@ -15,6 +15,7 @@ import {
 import { SIZES } from '../pages/magazine-detail/data'
 import { photoStripPricing, polaroidPricing, validPacks } from '../pages/polaroids/packs'
 import { parseOptions } from '../shared/utils/options'
+import { borderColorsForFrameSize, findFrameBorderColor, parseFrameBorderColors } from '../shared/utils/frameSizeMapping'
 import { formatPrice } from '../shared/utils/format'
 import { inputClass } from './classes'
 
@@ -39,6 +40,7 @@ const initialDraft = (type = 'frame') => ({
   name: '',
   optionId: '',
   customFrameSize: '',
+  frameBorderColorId: '',
   productId: '',
   format: 'A4',
   pages: '8',
@@ -75,6 +77,10 @@ export default function OrderItemAddPanel({ onAdd, onCancel }) {
       .filter((f) => Number(f.price) > 0)
       .map((f) => ({ id: f.id, label: f.title || f.size || 'Frame', price: Number(f.price) }))
   }, [frameProduct?.options, frameCatalogProducts])
+  const allFrameBorderColors = useMemo(
+    () => parseFrameBorderColors(frameCatalogProducts.filter((f) => f.status !== 'Inactive').flatMap((f) => (Array.isArray(f.borderColors) ? f.borderColors : []))),
+    [frameCatalogProducts],
+  )
   const photoStripProduct = products.find((p) => p.id === 'photo-strip')
   const stickerProduct = products.find((p) => p.id === 'sticker')
   const stickerOptions = useMemo(() => parseOptions(stickerProduct?.options), [stickerProduct?.options])
@@ -120,6 +126,12 @@ export default function OrderItemAddPanel({ onAdd, onCancel }) {
         }
       }
       if (field === 'pages' && value !== 'custom') next.customPages = ''
+      if (field === 'optionId' && current.type === 'frame') {
+        const nextColors = value === 'custom'
+          ? allFrameBorderColors
+          : borderColorsForFrameSize(frameCatalogProducts, value, frameOptions)
+        if (!findFrameBorderColor(nextColors, next.frameBorderColorId)) next.frameBorderColorId = ''
+      }
       return next
     })
   }
@@ -213,6 +225,13 @@ export default function OrderItemAddPanel({ onAdd, onCancel }) {
     stickerProduct,
   ])
 
+  const frameBorderColors = useMemo(() => {
+    if (draft.type !== 'frame') return []
+    if (draft.optionId === 'custom' || !frameOptions.length) return allFrameBorderColors
+    const optionId = pricingInfo.option?.id || ''
+    return borderColorsForFrameSize(frameCatalogProducts, optionId, frameOptions)
+  }, [draft.type, draft.optionId, frameOptions, pricingInfo.option?.id, frameCatalogProducts, allFrameBorderColors])
+
   const handleAdd = () => {
     setFormError('')
     if (draft.type === 'magazine' && validPages <= 0) {
@@ -269,7 +288,8 @@ export default function OrderItemAddPanel({ onAdd, onCancel }) {
         setFormError('Select or enter a frame size.')
         return
       }
-      const optionLabel = [frameSize, note].filter(Boolean).join(' · ')
+      const borderColor = findFrameBorderColor(frameBorderColors, draft.frameBorderColorId)
+      const optionLabel = [frameSize, borderColor ? `${borderColor.name} border` : '', note].filter(Boolean).join(' · ')
       item = {
         ...typeMeta.line,
         optionId: pricingInfo.option?.id || frameSize,
@@ -278,8 +298,12 @@ export default function OrderItemAddPanel({ onAdd, onCancel }) {
         meta: {
           ...(pricingInfo.option?.id ? { frameSizeId: pricingInfo.option.id } : {}),
           frameSize,
+          ...(borderColor ? { borderColor: borderColor.name, borderColorId: borderColor.id, borderColorHex: borderColor.hex } : {}),
         },
-        details: [{ label: 'Frame size', value: frameSize }],
+        details: [
+          { label: 'Frame size', value: frameSize },
+          ...(borderColor ? [{ label: 'Border color', value: borderColor.name }] : []),
+        ],
         ...(note ? { note } : {}),
         qty,
         price: pricingInfo.unitPrice,
@@ -377,6 +401,20 @@ export default function OrderItemAddPanel({ onAdd, onCancel }) {
                   onChange={(e) => update('customFrameSize', e.target.value)}
                   placeholder="e.g. 8×10 inch"
                 />
+              </label>
+            )}
+            {frameBorderColors.length > 0 && (
+              <label className="block text-xs font-medium text-ink/75 sm:col-span-2">
+                Border color (optional)
+                <select
+                  aria-label="Frame border color"
+                  className={`${inputClass} mt-1`}
+                  value={draft.frameBorderColorId}
+                  onChange={(e) => update('frameBorderColorId', e.target.value)}
+                >
+                  <option value="">Not specified</option>
+                  {frameBorderColors.map((color) => <option key={color.id} value={color.id}>{color.name}</option>)}
+                </select>
               </label>
             )}
           </>

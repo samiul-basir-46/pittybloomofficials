@@ -3,7 +3,7 @@ import SmartImage from '../../../shared/ui/SmartImage'
 
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-export default function HeroSlider({ images, interval = 4500 }) {
+export default function HeroSlider({ images, loading = false, interval = 4500 }) {
   const [index, setIndex] = useState(0)
   const count = images.length
   const current = count ? index % count : 0
@@ -16,6 +16,9 @@ export default function HeroSlider({ images, interval = 4500 }) {
 
   return (
     <div className="absolute inset-0">
+      {loading && count === 0 && (
+        <span aria-hidden="true" data-shimmer="true" className="shimmer-surface-brand absolute inset-0 block" />
+      )}
       {images.map((src, i) => (
         <div
           key={`${i}-${src}`}
@@ -23,7 +26,7 @@ export default function HeroSlider({ images, interval = 4500 }) {
             i === current ? 'scale-100 opacity-100' : 'scale-105 opacity-0'
           }`}
         >
-          <SmartImage src={src} alt={`Hero image ${i + 1}`} placeholder="1600x900" />
+          <SmartImage src={src} alt={`Hero image ${i + 1}`} placeholder="1600x900" loading={i === 0 ? 'eager' : 'lazy'} dark />
         </div>
       ))}
       <div className="absolute inset-0 bg-linear-to-b from-brand/60 via-brand/35 to-brand/75" />

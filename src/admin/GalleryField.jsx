@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowLeft, ArrowRight, ImagePlus, Trash2 } from 'lucide-react'
 import SmartImage from '../shared/ui/SmartImage'
 import { compressImage } from '../shared/utils/compressImage'
+import { catalogThumbUrl } from '../shared/utils/imageUrl'
 import { inputClass } from './classes'
 
 const newId = () => `design-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -24,7 +25,7 @@ export default function GalleryField({ value, onChange }) {
     let skipped = 0
     for (const file of files) {
       try {
-        added.push({ id: newId(), name: baseName(file), image: await compressImage(file) })
+        added.push({ id: newId(), name: baseName(file), image: await compressImage(file, 1200, 0.8) })
       } catch {
         skipped += 1
       }
@@ -49,7 +50,7 @@ export default function GalleryField({ value, onChange }) {
         <ul className="flex gap-2 overflow-x-auto pb-2">
           {list.map((item, index) => (
             <li key={item.id} className="w-28 shrink-0 overflow-hidden rounded-xl border border-sand bg-cream/50">
-              <div className="aspect-square bg-sand/60"><SmartImage src={item.image} alt={item.name || `Design ${index + 1}`} /></div>
+              <div className="aspect-square bg-sand/60"><SmartImage src={catalogThumbUrl(item.image)} alt={item.name || `Design ${index + 1}`} loading="eager" /></div>
               <div className="space-y-1 p-1.5">
                 <input aria-label={`Design ${index + 1} name`} className={`${inputClass} !py-1.5 text-xs`} placeholder="Design name (optional)" value={item.name ?? ''} onChange={(event) => update(index, { name: event.target.value })} />
                 <div className="flex items-center justify-between">

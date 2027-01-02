@@ -3,7 +3,10 @@ import { createPortal } from 'react-dom'
 import { AlertCircle, Check, X } from 'lucide-react'
 import Button from '../../../shared/ui/Button'
 import SmartImage from '../../../shared/ui/SmartImage'
+import { StockOutBadge } from '../../../shared/ui/StockOutNotice'
 import useAsync from '../../../shared/hooks/useAsync'
+import useProductStock from '../../../shared/hooks/useProductStock'
+import { isItemInactive } from '../../../shared/utils/productStock'
 import { getActiveAddons } from '../../../shared/services/contentService'
 import { formatPrice } from '../../../shared/utils/format'
 
@@ -11,6 +14,7 @@ import { formatPrice } from '../../../shared/utils/format'
 // Continuing with nothing selected is always allowed.
 export default function AddOnModal({ magazine, size, initial = [], onClose, onContinue }) {
   const { data, loading, error, reload } = useAsync(getActiveAddons)
+  const { isStockOut } = useProductStock()
   const [picked, setPicked] = useState(() => Object.fromEntries(initial.map((a) => [a.id, a.qty])))
   const addons = data ?? []
 
@@ -25,20 +29,24 @@ export default function AddOnModal({ magazine, size, initial = [], onClose, onCo
     }
   }, [onClose])
 
-  // Only add-ons that still exist and are active count (Admin may have changed them since the last visit).
+  // Only add-ons that still exist, are active, and are in stock count.
+  const isUnavailable = (a) => isStockOut(a.id) || isItemInactive(a) || Boolean(a.catalogInactive)
   const selected = useMemo(
-    () => addons.filter((a) => picked[a.id]).map((a) => ({ id: a.id, qty: picked[a.id] })),
-    [addons, picked],
+    () => addons.filter((a) => picked[a.id] && !isUnavailable(a)).map((a) => ({ id: a.id, qty: picked[a.id] })),
+    [addons, picked, isStockOut],
   )
-  const total = size.price + addons.reduce((sum, a) => sum + (picked[a.id] ? a.price * picked[a.id] : 0), 0)
+  const total = size.price + addons.reduce((sum, a) => sum + (picked[a.id] && !isUnavailable(a) ? a.price * picked[a.id] : 0), 0)
 
-  const toggle = (id) =>
+  const toggle = (addon) => {
+    if (isUnavailable(addon)) return
+    const id = addon.id
     setPicked((p) => {
       const next = { ...p }
       if (next[id]) delete next[id]
       else next[id] = 1
       return next
     })
+  }
 
   // Rendered on document.body so no parent (transforms, overflow) can ever shift it off the screen.
   return createPortal(
@@ -100,34 +108,40 @@ export default function AddOnModal({ magazine, size, initial = [], onClose, onCo
           {addons.length > 0 && (
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
               {addons.map((a) => {
-                const on = Boolean(picked[a.id])
+                const stockOut = isUnavailable(a)
+                const on = !stockOut && Boolean(picked[a.id])
                 return (
                   <li
                     key={a.id}
                     className={`relative overflow-hidden rounded-2xl border-2 bg-white transition ${
-                      on ? 'border-brand shadow-lg' : 'border-sand hover:border-brand/40'
+                      stockOut ? 'border-sand opacity-75' : on ? 'border-brand shadow-lg' : 'border-sand hover:border-brand/40'
                     }`}
                   >
                     <button
                       type="button"
                       role="checkbox"
                       aria-checked={on}
-                      onClick={() => toggle(a.id)}
-                      className="block w-full text-left"
+                      disabled={stockOut}
+                      onClick={() => toggle(a)}
+                      className="block w-full text-left disabled:cursor-not-allowed"
                     >
                       <div className="relative aspect-square overflow-hidden bg-sand">
-                        <SmartImage src={a.image} alt={a.name} placeholder="600x600" />
-                        <span
-                          className={`absolute right-2 top-2 grid size-7 place-items-center rounded-full border-2 transition ${
-                            on ? 'border-brand bg-brand text-white' : 'border-white bg-white/70 text-transparent'
-                          }`}
-                        >
-                          <Check size={16} />
-                        </span>
+                        <SmartImage src={a.image} alt={a.name} placeholder="600x600" className={stockOut ? 'grayscale opacity-75' : ''} />
+                        {stockOut ? (
+                          <StockOutBadge compact className="absolute left-2 top-2" />
+                        ) : (
+                          <span
+                            className={`absolute right-2 top-2 grid size-7 place-items-center rounded-full border-2 transition ${
+                              on ? 'border-brand bg-brand text-white' : 'border-white bg-white/70 text-transparent'
+                            }`}
+                          >
+                            <Check size={16} />
+                          </span>
+                        )}
                       </div>
                       <div className={`px-3 py-3 text-center ${on ? 'bg-cream' : ''}`}>
                         <p className="truncate text-sm font-semibold">{a.name}</p>
-                        {a.price > 0 && <p className="mt-0.5 text-sm font-bold text-warm">{formatPrice(a.price)}</p>}
+                        {stockOut ? <p className="mt-0.5 text-xs font-semibold text-red-700">Out of Stock</p> : a.price > 0 && <p className="mt-0.5 text-sm font-bold text-warm">{formatPrice(a.price)}</p>}
                       </div>
                     </button>
                   </li>

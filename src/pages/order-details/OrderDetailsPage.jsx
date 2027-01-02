@@ -8,6 +8,9 @@ import useAsync from '../../shared/hooks/useAsync'
 import { useCart } from '../../shared/context/CartContext'
 import { draft } from '../../shared/services/draft'
 import { getActiveAddons, getMagazine, getSizes } from '../../shared/services/contentService'
+import useProductStock from '../../shared/hooks/useProductStock'
+import { StockOutOrderBlock } from '../../shared/ui/StockOutNotice'
+import { isItemInactive, stockKeyForProductId } from '../../shared/utils/productStock'
 import { magazineLine } from '../magazine-detail/data'
 import { getAddonDetailRows, getMagazineDetailSections } from './data'
 import { formatPrice } from '../../shared/utils/format'
@@ -163,6 +166,7 @@ export default function OrderDetailsPage() {
   const magazine = useAsync(() => getMagazine(id), [id])
   const sizes = useAsync(getSizes)
   const addons = useAsync(getActiveAddons)
+  const { isStockOut, noteFor } = useProductStock()
   const selection = draft.get()
 
   // Opened directly (or after checkout): there is no selection to show, so go back and let them pick.
@@ -170,6 +174,8 @@ export default function OrderDetailsPage() {
   if (magazine.loading || sizes.loading || addons.loading) return <p className="py-32 text-center text-ink/60">Loading…</p>
   const size = sizes.data?.find((s) => s.id === selection.sizeId)
   if (!magazine.data || !size) return <Navigate to={`/magazines/${id}`} replace />
+  if (isStockOut('magazines') || isItemInactive(magazine.data)) return <StockOutOrderBlock productName={magazine.data.title || 'Magazine'} note={noteFor('magazines')} backTo="/magazines" backLabel="Back to Magazines" />
+  const availableAddons = (addons.data ?? []).filter((addon) => !isStockOut(stockKeyForProductId(addon.id)) && !isItemInactive(addon) && !addon.catalogInactive)
 
-  return <Details magazine={magazine.data} size={size} addons={addons.data ?? []} selection={selection.addons ?? []} />
+  return <Details magazine={magazine.data} size={size} addons={availableAddons} selection={selection.addons ?? []} />
 }

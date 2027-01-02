@@ -1,5 +1,38 @@
 export const ORDER_STATUSES = ['New', 'Confirmed', 'In production', 'Shipped', 'Delivered', 'Cancelled']
 
+// Returns the real physical quantity ordered for an item, even when combo/pack pricing stores
+// qty: 1 with price = pack total (e.g., Photo Strip combo or Polaroid pack orders).
+export function itemDisplayQty(item) {
+  if (!item || typeof item !== 'object') return 1
+  const rawQty = Math.max(1, Math.floor(Number(item.qty) || 1))
+  const metaStripQty = Number(item.meta?.photoStripQuantity ?? item.meta?.stripQuantity)
+  if (Number.isInteger(metaStripQty) && metaStripQty > 0) return metaStripQty
+  const explicitPieces = Number(item.pieces ?? item.meta?.pieces)
+  if (Number.isInteger(explicitPieces) && explicitPieces > 0) return explicitPieces
+  if (rawQty === 1) {
+    const isStrip = item.id === 'photo-strip' || /photo\s*strip/i.test(`${item.name ?? ''} ${item.optionLabel ?? ''}`)
+    const isPolaroid = item.kind === 'polaroids' || item.id === 'polaroids' || /polaroid/i.test(String(item.name ?? ''))
+    if (isStrip || isPolaroid) {
+      const match = String(item.optionLabel ?? '').match(/^(\d+)\s*(?:strips?|pieces?|pcs?)\b/i)
+      const parsed = match ? Number(match[1]) : 0
+      if (Number.isInteger(parsed) && parsed > 0) return parsed
+    }
+  }
+  return rawQty
+}
+
+export function itemQtyBadge(item) {
+  const count = itemDisplayQty(item)
+  const nameAndOption = `${item?.name ?? ''} ${item?.optionLabel ?? ''}`
+  if (item?.id === 'photo-strip' || /photo\s*strip/i.test(nameAndOption)) {
+    return `Qty ${count} (${count === 1 ? '1 strip' : `${count} strips`})`
+  }
+  if (item?.kind === 'polaroids' || item?.id === 'polaroids' || /polaroid/i.test(String(item?.name ?? ''))) {
+    return `Qty ${count} (${count === 1 ? '1 pc' : `${count} pcs`})`
+  }
+  return `Qty ${count}`
+}
+
 // PB-YYMMDD-XXXX, checked against existing orders so two orders never share an id.
 export const makeOrderId = (existing = []) => {
   const taken = new Set(existing.map((o) => o.id))

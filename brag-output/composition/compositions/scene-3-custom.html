@@ -1,0 +1,330 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      background: #fbf6f7;
+      overflow: hidden;
+      font-family: "Inter", sans-serif;
+      color: #2a1a1c;
+    }
+    .s3-bg {
+      position: absolute;
+      inset: 0;
+      background: #fbf6f7;
+    }
+    .s3-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 310px 120px 460px 120px;
+      gap: 18px;
+    }
+    .s3-stepper {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      background: #ffffff;
+      border: 2px solid #f0e4e7;
+      border-radius: 20px;
+      padding: 8px;
+    }
+    .s3-step {
+      padding: 12px 4px;
+      border-radius: 12px;
+      text-align: center;
+      font-size: 30px;
+      font-weight: 700;
+      color: #512e30;
+      background: #f0e4e7;
+    }
+    .s3-step-done {
+      background: #e9e0d3;
+      color: #512e30;
+    }
+    .s3-step-active {
+      background: #512e30;
+      color: #ffffff;
+    }
+    .s3-card {
+      width: 100%;
+      background: #ffffff;
+      border: 2px solid #f0e4e7;
+      border-radius: 28px;
+      padding: 24px 26px;
+      box-shadow: 0 20px 44px rgba(81, 46, 48, 0.09);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .s3-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .s3-card-title {
+      font-family: "EB Garamond", Georgia, serif;
+      font-size: 50px;
+      font-weight: 700;
+      color: #512e30;
+      line-height: 1.04;
+    }
+    .s3-popular {
+      background: #d3a6ea;
+      color: #2a1a1c;
+      font-size: 30px;
+      font-weight: 700;
+      padding: 6px 18px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .s3-sizes {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .s3-size-box {
+      border: 3px solid #f0e4e7;
+      background: #fbf6f7;
+      border-radius: 20px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .s3-size-selected {
+      border-color: #512e30;
+      background: #ffffff;
+      box-shadow: 0 10px 24px rgba(81, 46, 48, 0.12);
+    }
+    .s3-size-main {
+      font-size: 34px;
+      font-weight: 800;
+      color: #2a1a1c;
+    }
+    .s3-size-sub {
+      font-size: 30px;
+      font-weight: 600;
+      color: #5a393d;
+    }
+    .s3-story-box {
+      background: #fbf6f7;
+      border: 2px solid #f0e4e7;
+      border-radius: 20px;
+      padding: 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .s3-label {
+      font-size: 30px;
+      font-weight: 700;
+      color: #5a393d;
+    }
+    .s3-story-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .s3-story-value {
+      font-family: "EB Garamond", Georgia, serif;
+      font-size: 42px;
+      font-weight: 700;
+      color: #2a1a1c;
+    }
+    .s3-occasion-pill {
+      background: #512e30;
+      color: #ffffff;
+      font-size: 30px;
+      font-weight: 700;
+      padding: 6px 18px;
+      border-radius: 999px;
+    }
+    .s3-photos-label {
+      font-size: 30px;
+      font-weight: 700;
+      color: #2a1a1c;
+    }
+    .s3-photos-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .s3-photo-card {
+      border: 2px solid #f0e4e7;
+      border-radius: 20px;
+      padding: 10px;
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .s3-photo-art {
+      width: 100%;
+      height: 132px;
+      border-radius: 12px;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s3-cover-btn {
+      width: 100%;
+      padding: 10px 8px;
+      border-radius: 10px;
+      border: 2px solid #f0e4e7;
+      background: #fbf6f7;
+      color: #512e30;
+      font-size: 30px;
+      font-weight: 700;
+      text-align: center;
+    }
+    .s3-subtotal {
+      width: 100%;
+      background: #512e30;
+      color: #ffffff;
+      border-radius: 22px;
+      padding: 20px 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s3-subtotal-label {
+      font-size: 30px;
+      font-weight: 600;
+      color: #f7d4df;
+    }
+    .s3-subtotal-val {
+      font-size: 42px;
+      font-weight: 800;
+      color: #ffffff;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene-3-custom" data-width="1080" data-height="1920">
+    <div class="s3-bg" data-layout-ignore="true"></div>
+
+    <div id="s3-stage" class="clip s3-stage" data-start="0" data-duration="4.4" data-track-index="0">
+      <div id="s3-content" style="width:100%;display:flex;flex-direction:column;gap:24px;">
+        <div id="s3-stepper" class="s3-stepper">
+          <div class="s3-step s3-step-done">✓ Pick</div>
+          <div class="s3-step s3-step-active">2. Style</div>
+          <div class="s3-step">3. Date</div>
+          <div class="s3-step">4. Track</div>
+        </div>
+
+        <div id="s3-card" class="s3-card">
+          <div class="s3-card-head">
+            <h2 class="s3-card-title">Magazine #1</h2>
+            <span id="s3-popular" class="s3-popular">Most Popular</span>
+          </div>
+
+          <div class="s3-sizes">
+            <div id="s3-size-a4" class="s3-size-box s3-size-selected">
+              <span class="s3-size-main">A4 · 8 pages</span>
+              <span class="s3-size-sub">৳549 · 16–22 pics</span>
+            </div>
+            <div id="s3-size-a5" class="s3-size-box">
+              <span class="s3-size-main">A4 · 20 pages</span>
+              <span class="s3-size-sub">৳1,149 · 45–50 pics</span>
+            </div>
+          </div>
+
+          <div id="s3-story" class="s3-story-box">
+            <span class="s3-label">Personalization</span>
+            <div class="s3-story-row">
+              <span class="s3-story-value">Asha &amp; Rafi</span>
+              <span class="s3-occasion-pill">Anniversary</span>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:14px;">
+            <p class="s3-photos-label">Choose front &amp; back covers</p>
+            <div class="s3-photos-grid">
+              <div id="s3-ph1" class="s3-photo-card">
+                <div class="s3-photo-art" style="background:linear-gradient(155deg,#f6d5de 0%,#c78294 100%);" data-layout-ignore="true">
+                  <svg width="64" height="64" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true">
+                    <circle cx="12" cy="9" r="3.5"></circle>
+                    <path d="M5 20c0-3.8 3.1-6.5 7-6.5s7 2.7 7 6.5"></path>
+                  </svg>
+                </div>
+                <div id="s3-btn-front" class="s3-cover-btn">Front</div>
+              </div>
+
+              <div id="s3-ph2" class="s3-photo-card">
+                <div class="s3-photo-art" style="background:linear-gradient(155deg,#f4e3ce 0%,#c9967a 100%);" data-layout-ignore="true">
+                  <svg width="62" height="62" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true">
+                    <path d="M12 21s-7.2-4.7-9.6-8.7C.5 9.1 2.1 5 5.8 5c2.2 0 3.7 1.2 4.6 2.5C11.3 6.2 12.8 5 15 5c3.7 0 5.3 4.1 3.4 7.3C16 16.3 12 21 12 21z" />
+                  </svg>
+                </div>
+                <div id="s3-btn-back" class="s3-cover-btn">Back</div>
+              </div>
+
+              <div id="s3-ph3" class="s3-photo-card">
+                <div class="s3-photo-art" style="background:linear-gradient(155deg,#e4d8f2 0%,#9d7db8 100%);" data-layout-ignore="true">
+                  <svg width="58" height="58" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                    <circle cx="9" cy="10" r="1.5" fill="#ffffff"></circle>
+                    <path d="M21 16l-5-5-6 6"></path>
+                  </svg>
+                </div>
+                <div class="s3-cover-btn">Inside</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="s3-subtotal" class="s3-subtotal">
+          <span class="s3-subtotal-label">Product subtotal</span>
+          <span class="s3-subtotal-val">৳549</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+
+    // Scene 3 starts at 8.75s (beat-locked to 8.74s strong cue)
+    tl.fromTo("#s3-stepper", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.30, ease: "expo.out" }, 0.03);
+    tl.fromTo("#s3-card", { opacity: 0, y: 34, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.44, ease: "expo.out" }, 0.10);
+
+    // Beat 9.29s (0.54s local): A4 8 pages highlight pop
+    tl.fromTo("#s3-size-a4", { scale: 0.97 }, { scale: 1.02, duration: 0.16, ease: "power3.out" }, 0.54);
+    tl.to("#s3-size-a4", { scale: 1.0, duration: 0.22, ease: "power2.out" }, 0.70);
+    tl.fromTo("#s3-popular", { opacity: 0, scale: 0.85 }, { opacity: 1, scale: 1, duration: 0.28, ease: "back.out(1.4)" }, 0.56);
+
+    // Beat 9.83s (1.08s local): Personalization card slides in
+    tl.fromTo("#s3-story", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.34, ease: "expo.out" }, 1.05);
+
+    // Photo tiles arrive cleanly
+    tl.fromTo("#s3-ph1", { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.30, ease: "expo.out" }, 1.48);
+    tl.fromTo("#s3-ph2", { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.30, ease: "expo.out" }, 1.66);
+    tl.fromTo("#s3-ph3", { opacity: 0, y: 22 }, { opacity: 1, y: 0, duration: 0.30, ease: "expo.out" }, 1.84);
+
+    // beat-grid: Front cover tap at 10.93s (2.18s local), Back cover tap at 11.46s (2.71s local)
+    tl.to("#s3-btn-front", { backgroundColor: "#512e30", borderColor: "#512e30", color: "#ffffff", scale: 1.04, duration: 0.14, ease: "power3.out" }, 2.16);
+    tl.to("#s3-btn-front", { scale: 1.0, duration: 0.16, ease: "power2.out" }, 2.30);
+
+    tl.to("#s3-btn-back", { backgroundColor: "#512e30", borderColor: "#512e30", color: "#ffffff", scale: 1.04, duration: 0.14, ease: "power3.out" }, 2.69);
+    tl.to("#s3-btn-back", { scale: 1.0, duration: 0.16, ease: "power2.out" }, 2.83);
+
+    // Subtotal bar lands cleanly and holds settled until exit
+    tl.fromTo("#s3-subtotal", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: "expo.out" }, 2.92);
+
+    // beat-locked: 13.11s strong cue (4.36s local) — clean exit
+    tl.to("#s3-content", { opacity: 0, y: -30, duration: 0.24, ease: "power3.in" }, 4.10);
+
+    window.__timelines["scene-3-custom"] = tl;
+    tl.seek(0);
+  </script>
+</template>

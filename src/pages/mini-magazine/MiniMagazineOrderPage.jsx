@@ -4,8 +4,11 @@ import { CheckCircle2, ChevronDown, ImagePlus, ShoppingBag, Trash2 } from 'lucid
 import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
 import useAsync from '../../shared/hooks/useAsync'
+import useProductStock from '../../shared/hooks/useProductStock'
 import useDeliveryCharges from '../../shared/hooks/useDeliveryCharges'
 import useDeliveryPhoneAutofill from '../../shared/hooks/useDeliveryPhoneAutofill'
+import { StockOutOrderBlock } from '../../shared/ui/StockOutNotice'
+import { isItemInactive } from '../../shared/utils/productStock'
 import { getMiniMagazine, ordersApi } from '../../shared/services/contentService'
 import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
@@ -31,6 +34,7 @@ export default function MiniMagazineOrderPage() {
   const { tryAutofill } = useDeliveryPhoneAutofill(user?.uid)
   const itemId = params.get('item') || ''
   const { data: item, loading } = useAsync(() => getMiniMagazine(itemId), [itemId])
+  const { loading: stockLoading, isStockOut, noteFor } = useProductStock()
   const cartMode = params.get('mode') === 'cart'
   const [photos, setPhotos] = useState([])
   const [note, setNote] = useState('')
@@ -44,7 +48,8 @@ export default function MiniMagazineOrderPage() {
   const photoKey = useRef(`mini-magazine-${uid()}`)
   const requestKey = useRef(uid())
 
-  if (loading) return <p className="py-32 text-center text-ink/60">Loading…</p>
+  if (loading || stockLoading) return <p className="py-32 text-center text-ink/60">Loading…</p>
+  if ((isStockOut('miniMagazines') || isItemInactive(item)) && !placedOrder) return <StockOutOrderBlock productName={item?.title || 'Mini Pocket Magazines'} note={noteFor('miniMagazines')} backTo="/mini-magazines" backLabel="Back to Mini Magazines" />
   if (!item) return <div className="py-24 text-center">This mini pocket magazine is unavailable. <Link className="text-brand underline" to="/mini-magazines">Go back</Link></div>
   const rule = photoRule(item)
   const price = Number(item.price) || 0

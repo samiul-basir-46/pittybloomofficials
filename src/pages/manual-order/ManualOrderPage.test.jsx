@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ManualOrderPage from './ManualOrderPage'
-import { getActiveAddons, getFrameDesigns, getProducts } from '../../shared/services/contentService'
+import { getActiveAddons, getFrameDesigns, getFrameProducts, getProductStock, getProducts } from '../../shared/services/contentService'
 import { rememberSavedDelivery } from '../../shared/utils/customerAutofill'
 
 vi.mock('../../shared/services/contentService', () => ({
   getFrameDesigns: vi.fn(async () => []),
+  getFrameProducts: vi.fn(async () => []),
   getManualOrderCatalog: async () => ({}),
   getActiveAddons: vi.fn(async () => []),
+  getProductStock: vi.fn(async () => ({})),
   getPolaroidProducts: async () => [{ id: 'polaroids', title: 'Polaroids', name: 'Polaroids', unitPrice: 8, minQuantity: 9, packs: [], status: 'Available' }],
   getMiniMagazines: async () => [],
   getSongBooks: async () => [{ id: 'song-1', title: 'Song Book', price12: 849, price16: 1049, status: 'Available' }],
@@ -25,7 +27,12 @@ vi.mock('../../shared/services/contentService', () => ({
   getOrderSettings: async () => ({ insideDhakaCharge: 60, outsideDhakaCharge: 110 }),
 }))
 
-beforeEach(() => { window.localStorage.clear() })
+beforeEach(() => {
+  window.localStorage.clear()
+  window.sessionStorage.clear()
+  window.history.replaceState(null, '', '/')
+  vi.mocked(getProductStock).mockResolvedValue({})
+})
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('guest manual order journey', () => {
@@ -63,6 +70,61 @@ describe('guest manual order journey', () => {
     expect(within(screen.getByRole('radiogroup', { name: 'Design for Frame #1' })).getAllByRole('radio')).toHaveLength(1)
     expect(design(1, /use my own design/i)).toBeInTheDocument()
     expect(screen.queryByRole('radio', { name: 'Medium blue' })).not.toBeInTheDocument()
+  })
+
+  it('shows each frame type its own border color options and resets when switching frames', async () => {
+    vi.mocked(getFrameProducts).mockResolvedValue([
+      {
+        id: 'frame-small',
+        title: 'Small (6×8 in)',
+        price: 699,
+        status: 'Available',
+        borderColors: [
+          { id: 'black', name: 'Black', hex: '#1C1917' },
+          { id: 'white', name: 'White', hex: '#FFFFFF' },
+        ],
+      },
+      {
+        id: 'frame-med',
+        title: 'Medium (8×10 in)',
+        price: 999,
+        status: 'Available',
+        borderColors: [
+          { id: 'wood-brown', name: 'Wood Brown', hex: '#7A4E2D' },
+          { id: 'gold', name: 'Gold', hex: '#C9A24B' },
+        ],
+      },
+      {
+        id: 'frame-large',
+        title: 'Large (12×16 in)',
+        price: 1499,
+        status: 'Available',
+        borderColors: [],
+      },
+    ])
+    vi.mocked(getFrameDesigns).mockResolvedValue([
+      { id: 'small-one', name: 'Small floral', image: '/small-one.jpg', sizeId: 'Small (6×8 in)', frameId: 'frame-small' },
+      { id: 'medium-one', name: 'Medium blue', image: '/medium-one.jpg', sizeId: 'Medium (8×10 in)', frameId: 'frame-med' },
+    ])
+    const user = userEvent.setup()
+    render(<MemoryRouter><ManualOrderPage /></MemoryRouter>)
+    await user.click(await screen.findByRole('button', { name: /Frames/ }))
+    await user.click(screen.getByRole('button', { name: /Continue to product details/i }))
+
+    await user.selectOptions(screen.getByLabelText('Frame size for Frame #1'), 'Small (6×8 in)')
+    expect(screen.getByRole('radio', { name: 'Black' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'White' })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Wood Brown' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('radio', { name: 'Black' }))
+    expect(screen.getByRole('radio', { name: 'Black' })).toHaveAttribute('aria-checked', 'true')
+
+    await user.selectOptions(screen.getByLabelText('Frame size for Frame #1'), 'Medium (8×10 in)')
+    expect(screen.getByRole('radio', { name: 'Wood Brown' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Gold' })).toBeInTheDocument()
+    expect(screen.queryByRole('radio', { name: 'Black' })).not.toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('Frame size for Frame #1'), 'Large (12×16 in)')
+    expect(screen.queryByRole('radiogroup', { name: 'Border color for Frame #1' })).not.toBeInTheDocument()
   })
 
   it('submits a Polaroid, custom magazine, and Song Book without signing in', async () => {
@@ -222,5 +284,168 @@ describe('guest manual order journey', () => {
     expect(screen.getByLabelText(/City or district/i)).toHaveValue('Dhaka')
     expect(screen.getByLabelText(/Delivery area/i)).toHaveValue('inside')
     expect(screen.queryByText(/Delivery details filled/i)).not.toBeInTheDocument()
+  })
+
+  it('steps back cleanly on browser/phone Back without losing details and asks confirmation before leaving at Step 0', async () => {
+    const user = userEvent.setup()
+    const { container } = render(
+      <MemoryRouter initialEntries={['/order-form']}>
+        <Routes>
+          <Route path="/" element={<div>Home page</div>} />
+          <Route path="/order-form" element={<ManualOrderPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await user.click(await screen.findByRole('button', { name: /Gift Card/i }))
+    await user.click(screen.getByRole('button', { name: /Continue to product details/i }))
+    await user.type(screen.getByLabelText(/Letter/i), 'Keep every memory safe')
+    await user.click(screen.getAllByRole('button', { name: /Continue to delivery/i })[0])
+
+    await user.type(screen.getByLabelText(/Recipient's phone number/i), '01812345678')
+    await user.type(screen.getByLabelText(/Recipient's full name/i), 'Rafi')
+    await user.type(screen.getByLabelText(/Full delivery address/i), 'House 4, Road 2')
+    await user.type(screen.getByLabelText(/City or district/i), 'Dhaka')
+    await user.selectOptions(screen.getByLabelText(/Delivery area/i), 'inside')
+    await user.click(container.querySelector('button[aria-label^="Select "]:not([disabled])'))
+    await user.click(screen.getAllByRole('button', { name: /Continue to your information/i })[0])
+
+    await user.type(screen.getByLabelText(/Your name/i), 'Mina')
+    await user.type(screen.getByLabelText(/Your Instagram username/i), 'mina.gifts')
+
+    // Simulate phone/browser Back from Step 3 -> Step 2 (stays on page, preserves all fields)
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: {} })) })
+    expect(await screen.findByText(/Moved back to Delivery details/i)).toBeInTheDocument()
+    expect(screen.getByLabelText(/Recipient's full name/i)).toHaveValue('Rafi')
+
+    // Advancing back to Step 3 still has the previously typed contact details
+    await user.click(screen.getAllByRole('button', { name: /Continue to your information/i })[0])
+    expect(screen.getByLabelText(/Your name/i)).toHaveValue('Mina')
+    expect(screen.getByLabelText(/Your Instagram username/i)).toHaveValue('mina.gifts')
+
+    // Back 3 -> 2 -> 1 -> 0
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: {} })) })
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: {} })) })
+    expect(screen.getByLabelText(/Letter/i)).toHaveValue('Keep every memory safe')
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: {} })) })
+    expect(await screen.findByRole('heading', { name: /Other gifts/i })).toBeInTheDocument()
+
+    // Back on Step 0 with unsaved progress shows the leave confirmation modal
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate', { state: {} })) })
+    const dialog = await screen.findByRole('alertdialog')
+    expect(within(dialog).getByText(/Leave your order\?/i)).toBeInTheDocument()
+
+    // Choosing "Stay on order" keeps the user on the form with draft intact
+    await user.click(within(dialog).getByRole('button', { name: /Stay on order/i }))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(window.sessionStorage.getItem('pb:guest-order-draft:v1')).toBeTruthy()
+  })
+
+  it('asks for confirmation when clicking Home with unsaved details and clears draft only when confirmed', async () => {
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter initialEntries={['/order-form']}>
+        <Routes>
+          <Route path="/" element={<div>Home page</div>} />
+          <Route path="/order-form" element={<ManualOrderPage />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await user.click(await screen.findByRole('button', { name: /Gift Card/i }))
+    await user.click(screen.getByRole('button', { name: /Continue to product details/i }))
+    await user.type(screen.getByLabelText(/Letter/i), 'Happy Anniversary')
+
+    await user.click(screen.getByRole('link', { name: /Home/i }))
+    const dialog = await screen.findByRole('alertdialog')
+    await user.click(within(dialog).getByRole('button', { name: /Stay on order/i }))
+    expect(screen.getByLabelText(/Letter/i)).toHaveValue('Happy Anniversary')
+
+    await user.click(screen.getByRole('link', { name: /Home/i }))
+    const confirmDialog = await screen.findByRole('alertdialog')
+    await user.click(within(confirmDialog).getByRole('button', { name: /Leave order/i }))
+    expect(await screen.findByText('Home page')).toBeInTheDocument()
+    expect(window.sessionStorage.getItem('pb:guest-order-draft:v1')).toBeNull()
+  })
+
+  it('hides the mobile fixed bottom bar when a text field is focused while keeping the in-flow Continue button visible', async () => {
+    const user = userEvent.setup()
+    const { container } = render(<MemoryRouter><ManualOrderPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: /Gift Card/i }))
+    await user.click(screen.getByRole('button', { name: /Continue to product details/i }))
+
+    expect(container.querySelector('[data-mobile-sticky-bar="true"]')).toBeInTheDocument()
+    const letterInput = screen.getByLabelText(/Letter/i)
+    await user.click(letterInput)
+    expect(container.querySelector('[data-mobile-sticky-bar="true"]')).not.toBeInTheDocument()
+
+    // In-flow Continue to delivery button remains visible (not hidden on mobile)
+    const inlineContinue = screen.getByRole('button', { name: /Continue to delivery/i })
+    expect(inlineContinue).toBeInTheDocument()
+    expect(inlineContinue.closest('div')?.className).not.toContain('hidden')
+  })
+
+  it('restores the step and entered details after an accidental page reload', async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<MemoryRouter><ManualOrderPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: /Gift Card/i }))
+    await user.click(screen.getByRole('button', { name: /Continue to product details/i }))
+    await user.type(screen.getByLabelText(/Letter/i), 'Restored letter')
+    await user.click(screen.getAllByRole('button', { name: /Continue to delivery/i })[0])
+    await user.type(screen.getByLabelText(/Recipient's full name/i), 'Tariq')
+
+    // Simulate mobile browser reloading the tab
+    unmount()
+    render(<MemoryRouter><ManualOrderPage /></MemoryRouter>)
+
+    expect(await screen.findByLabelText(/Recipient's full name/i)).toHaveValue('Tariq')
+  })
+
+  it('loads frame design thumbnails eagerly with ?w=thumb and keeps full-res image in preview modal', async () => {
+    const originalUrl = 'https://pittybloom-order-media.pittybloomofficials.workers.dev/catalog-images/framedesign01'
+    vi.mocked(getFrameDesigns).mockResolvedValue([
+      { id: 'f-1', name: 'IMG 0935', image: originalUrl, sizeId: 'Small (6×8 in)' },
+    ])
+    const user = userEvent.setup()
+    render(<MemoryRouter><ManualOrderPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: /Frames/ }))
+    await user.click(screen.getByRole('button', { name: /Continue to product details/i }))
+    await user.selectOptions(screen.getByLabelText('Frame size for Frame #1'), 'Small (6×8 in)')
+
+    const thumb = screen.getByAltText('IMG 0935')
+    expect(thumb).toHaveAttribute('src', `${originalUrl}?w=thumb`)
+    expect(thumb).toHaveAttribute('loading', 'eager')
+    expect(thumb).not.toHaveAttribute('fetchpriority', 'low')
+
+    await user.click(screen.getByRole('button', { name: /View IMG 0935 larger/i }))
+    const dialog = await screen.findByRole('dialog', { name: 'IMG 0935' })
+    expect(within(dialog).getByAltText('IMG 0935')).toHaveAttribute('src', originalUrl)
+  })
+
+  it('disables and badges Stock Out products on Guest Order so customers cannot select or order them', async () => {
+    vi.mocked(getProductStock).mockResolvedValue({
+      magazines: { stockOut: true, note: 'Back next Monday' },
+      frames: { stockOut: true, note: '' },
+    })
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/order-form?product=magazine']}><ManualOrderPage /></MemoryRouter>)
+
+    // Must stay on Step 0 even with ?product=magazine because Magazines are Stock Out
+    expect(await screen.findByText('Back next Monday')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Currently Stock Out/i })).toBeDisabled()
+
+    const framesCard = screen.getByRole('button', { name: /Frames/i })
+    expect(framesCard).toBeDisabled()
+    await user.click(framesCard)
+
+    // In-stock Polaroids can still be selected normally
+    const polaroidsCard = screen.getByRole('button', { name: /Polaroids/i })
+    expect(polaroidsCard).not.toBeDisabled()
+    await user.click(polaroidsCard)
+    await user.click(screen.getByRole('button', { name: /Continue to product details/i }))
+    expect(await screen.findByText(/How many Polaroids\?/i)).toBeInTheDocument()
   })
 })

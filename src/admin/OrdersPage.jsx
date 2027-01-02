@@ -6,6 +6,7 @@ import useAsync from '../shared/hooks/useAsync'
 import useOrders from '../shared/hooks/useOrders'
 import { getOrderSettings, ordersApi } from '../shared/services/contentService'
 import { formatPrice } from '../shared/utils/format'
+import { itemDisplayQty } from '../shared/utils/orders'
 import { compactDate, getUrgency } from '../shared/utils/urgency'
 import { PAYMENT_STATUS, paymentSummaryFor } from '../shared/utils/advancePayment'
 import { courierStatusMeta, normalizeCourierStatus } from '../shared/utils/steadfastTracking'
@@ -100,7 +101,7 @@ function itemTags(items = []) {
   const groups = new Map()
   for (const item of items) {
     const label = categoryOf(item)
-    groups.set(label, (groups.get(label) || 0) + (Number(item.qty) || 1))
+    groups.set(label, (groups.get(label) || 0) + itemDisplayQty(item))
   }
   return [...groups].map(([label, qty]) => ({ label, qty }))
 }

@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, Images, ShoppingCart, Sparkles } from 'lucide-react'
+import { ArrowRight, Ban, BookOpen, ChevronLeft, ChevronRight, Images, ShoppingCart, Sparkles } from 'lucide-react'
 import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
 import SmartImage from '../../shared/ui/SmartImage'
+import { ProductDetailSkeleton } from '../../shared/ui/Skeletons'
 import ExpandableText from '../../shared/ui/ExpandableText'
+import { StockOutBadge, StockOutBanner } from '../../shared/ui/StockOutNotice'
 import useAsync from '../../shared/hooks/useAsync'
+import useProductStock from '../../shared/hooks/useProductStock'
+import { isItemInactive } from '../../shared/utils/productStock'
 import { getMiniMagazine } from '../../shared/services/contentService'
 import { formatPrice } from '../../shared/utils/format'
 import { photoRule } from './photoRule'
@@ -16,6 +20,9 @@ export default function MiniMagazineDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { data: item, loading } = useAsync(() => getMiniMagazine(id), [id])
+  const { isStockOut, noteFor } = useProductStock()
+  const categoryStockOut = isStockOut('miniMagazines')
+  const stockOut = categoryStockOut || isItemInactive(item)
   const [slide, setSlide] = useState(0)
   const touchX = useRef(null)
   const thumbs = useRef({})
@@ -30,10 +37,13 @@ export default function MiniMagazineDetailPage() {
     if (thumb && row) row.scrollTo({ left: thumb.offsetLeft - (row.clientWidth - thumb.clientWidth) / 2, behavior: 'smooth' })
   }, [active])
 
-  if (loading) return <p className="py-32 text-center text-ink/60">Loading…</p>
+  if (loading) return <ProductDetailSkeleton variant="card" label="Loading Mini Pocket Magazine" />
   if (!item) return <p className="py-32 text-center text-ink/60">This mini pocket magazine was not found.</p>
   const rule = photoRule(item)
-  const start = (cart) => navigate(`/mini-magazines/order?item=${encodeURIComponent(item.id)}${cart ? '&mode=cart' : ''}`)
+  const start = (cart) => {
+    if (stockOut) return
+    navigate(`/mini-magazines/order?item=${encodeURIComponent(item.id)}${cart ? '&mode=cart' : ''}`)
+  }
   const onTouchEnd = (event) => {
     if (touchX.current == null) return
     const dx = event.changedTouches[0].clientX - touchX.current
@@ -45,7 +55,8 @@ export default function MiniMagazineDetailPage() {
     <div className="mt-4 grid min-w-0 grid-cols-1 gap-6 sm:mt-6 lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)] lg:items-center lg:justify-center lg:gap-14">
       <div className="mx-auto w-full min-w-0 max-w-[300px] sm:max-w-[360px] lg:max-w-[420px]" onKeyDown={(event) => { if (event.key === 'ArrowLeft') go(active - 1); if (event.key === 'ArrowRight') go(active + 1) }}>
         <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-gradient-to-b from-[#fbf6f7] to-sand shadow-[0_18px_40px_-24px_rgba(81,46,48,.4)] ring-1 ring-sand" onTouchStart={(event) => { touchX.current = event.touches[0].clientX }} onTouchEnd={onTouchEnd}>
-          <SmartImage src={images[active] || item.image} alt={`${item.title}, picture ${active + 1} of ${images.length || 1}`} className="size-full object-contain" />
+          <SmartImage src={images[active] || item.image} alt={`${item.title}, picture ${active + 1} of ${images.length || 1}`} className={`size-full object-contain ${stockOut ? 'opacity-75 grayscale-[30%]' : ''}`} />
+          {stockOut && <StockOutBadge className="absolute left-2.5 top-2.5" />}
           {images.length > 1 && <>
             <span className="absolute right-2.5 top-2.5 rounded-full bg-ink/70 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-white">{active + 1} / {images.length}</span>
             <button type="button" aria-label="Previous picture" onClick={() => go(active - 1)} className="absolute left-2 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full bg-white/95 text-ink shadow-md transition hover:scale-105 hover:bg-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand"><ChevronLeft size={17} /></button>
@@ -60,6 +71,7 @@ export default function MiniMagazineDetailPage() {
       <div className="mx-auto min-w-0 w-full max-w-xl self-center lg:mx-0">
         <p className="text-xs font-semibold uppercase tracking-[.2em] text-brand">Mini Pocket Magazine</p>
         <h1 className="mt-2 font-serif text-3xl leading-tight sm:text-4xl">{item.title}</h1>
+        {stockOut && <StockOutBanner title={categoryStockOut ? 'Mini Pocket Magazines are currently Out of Stock' : `${item.title} is currently Out of Stock`} note={noteFor('miniMagazines')} className="mt-4" />}
         <div className="mt-3 flex flex-wrap items-center gap-2.5">
           <p className="text-2xl font-extrabold text-ink">{formatPrice(item.price)}</p>
         </div>
@@ -70,8 +82,14 @@ export default function MiniMagazineDetailPage() {
         </ul>
         {item.description && <div className="mt-4 border-t border-sand pt-4"><ExpandableText text={item.description} className="text-sm leading-6 text-ink/70" /></div>}
         <div className="mt-6 grid grid-cols-2 gap-2.5">
-          <Button onClick={() => start(false)} className="h-12 gap-1.5 px-3 text-sm shadow-md">Buy now <ArrowRight size={17} /></Button>
-          <Button variant="outline" onClick={() => start(true)} className="h-12 gap-1.5 px-3 text-sm"><ShoppingCart size={16} /> Add to cart</Button>
+          {stockOut ? (
+            <Button disabled className="col-span-2 h-12 cursor-not-allowed gap-1.5 px-3 text-sm opacity-60"><Ban size={17} /> Currently Out of Stock</Button>
+          ) : (
+            <>
+              <Button onClick={() => start(false)} className="h-12 gap-1.5 px-3 text-sm shadow-md">Buy now <ArrowRight size={17} /></Button>
+              <Button variant="outline" onClick={() => start(true)} className="h-12 gap-1.5 px-3 text-sm"><ShoppingCart size={16} /> Add to cart</Button>
+            </>
+          )}
         </div>
       </div>
     </div>

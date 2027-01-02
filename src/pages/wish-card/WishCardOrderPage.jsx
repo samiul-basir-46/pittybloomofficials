@@ -4,8 +4,11 @@ import { ArrowRight, CheckCircle2, ChevronDown, ImagePlus, ShoppingBag, Trash2 }
 import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
 import useAsync from '../../shared/hooks/useAsync'
+import useProductStock from '../../shared/hooks/useProductStock'
 import useDeliveryCharges from '../../shared/hooks/useDeliveryCharges'
 import useDeliveryPhoneAutofill from '../../shared/hooks/useDeliveryPhoneAutofill'
+import { StockOutOrderBlock } from '../../shared/ui/StockOutNotice'
+import { isItemInactive } from '../../shared/utils/productStock'
 import { getWishCard, ordersApi } from '../../shared/services/contentService'
 import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
@@ -30,6 +33,7 @@ export default function WishCardOrderPage() {
   const { user } = useAuth()
   const { tryAutofill } = useDeliveryPhoneAutofill(user?.uid)
   const { data: card, loading } = useAsync(() => getWishCard(), [])
+  const { loading: stockLoading, isStockOut, noteFor } = useProductStock()
   const cartMode = params.get('mode') === 'cart'
   const [sizeId, setSizeId] = useState(params.get('size') || '')
   const [photo, setPhoto] = useState(null)
@@ -44,7 +48,8 @@ export default function WishCardOrderPage() {
   const photoKey = useRef(`wish-card-${uid()}`)
   const requestKey = useRef(uid())
 
-  if (loading) return <p className="py-32 text-center text-ink/60">Loading…</p>
+  if (loading || stockLoading) return <p className="py-32 text-center text-ink/60">Loading…</p>
+  if ((isStockOut('wishCards') || isItemInactive(card)) && !placedOrder) return <StockOutOrderBlock productName={card?.title || 'Wish Cards'} note={noteFor('wishCards')} backTo="/wish-card" backLabel="Back to Wish Card" />
   const sizes = card ? availableSizes(card) : []
   if (!card || !sizes.length) return <div className="py-24 text-center">The Wish Card is unavailable right now. <Link className="text-brand underline" to="/">Go home</Link></div>
   const size = sizes.find((row) => row.id === sizeId) ?? sizes[0]

@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id":"brand-maroon","type":"color","label":"Brand Maroon","default":"#512e30"},
+    {"id":"brand-cream","type":"color","label":"Cream Ground","default":"#fbf6f7"},
+    {"id":"brand-sand","type":"color","label":"Sand Border","default":"#f0e4e7"},
+    {"id":"brand-accent","type":"color","label":"Lilac Accent","default":"#d3a6ea"},
+    {"id":"brand-ink","type":"color","label":"Ink Text","default":"#2a1a1c"},
+    {"id":"brand-name","type":"string","label":"Brand Name","default":"PittyBloom"},
+    {"id":"brand-url","type":"string","label":"Website URL","default":"pittybloomofficials.web.app"},
+    {"id":"brand-quote","type":"string","label":"Hero Quote","default":"make every memory bloom into a keepsake"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920, initial-scale=1.0" />
+    <title>PittyBloom — Full Website Overview (Vertical)</title>
+    <style>
+      @font-face {
+        font-family: 'Crimson Text';
+        font-style: normal;
+        font-weight: 400;
+        src: url('assets/fonts/wlp2gwHKFkZgtmSR3NB0oRJfbwhTIfFd3A.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'Crimson Text';
+        font-style: normal;
+        font-weight: 600;
+        src: url('assets/fonts/wlppgwHKFkZgtmSR3NB0oRJXsCxGDNNQ9rJPfw.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'Great Vibes';
+        font-style: normal;
+        font-weight: 400;
+        src: url('assets/fonts/RWmMoKWR9v4ksMfaWd_JN9XFiaQoDmlr.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'Inter';
+        font-style: normal;
+        font-weight: 400 800;
+        src: url('assets/fonts/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5nw.woff2') format('woff2');
+      }
+
+      :root {
+        --brand-maroon: #512e30;
+        --brand-cream: #fbf6f7;
+        --brand-sand: #f0e4e7;
+        --brand-accent: #d3a6ea;
+        --brand-ink: #2a1a1c;
+        --brand-warm: #6b3f45;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      html,
+      body {
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background: var(--brand-cream);
+        font-family: 'Inter', sans-serif;
+        color: var(--brand-ink);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+      }
+
+      .scene-host {
+        position: absolute;
+        inset: 0;
+        width: 1080px;
+        height: 1920px;
+      }
+    </style>
+    <script src="assets/vendor/gsap.min.js"></script>
+    <script src="assets/audio-energy.js"></script>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="24.5"
+      data-width="1080"
+      data-height="1920"
+      data-fps="60"
+    >
+      <!-- Scene 1: Real Opening Animation -> Live Homepage Hero Reveal -->
+      <div
+        id="s1-intro"
+        class="scene-host"
+        data-composition-id="s1-intro"
+        data-composition-src="compositions/scene-1-intro.html"
+        data-start="0"
+        data-duration="4.39"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 1"
+      ></div>
+
+      <!-- Scene 2: Real Homepage Full Scroll (Best Selling -> More Products -> About Us) -->
+      <div
+        id="s2-home"
+        class="scene-host"
+        data-composition-id="s2-home"
+        data-composition-src="compositions/scene-2-home.html"
+        data-start="4.39"
+        data-duration="4.35"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 2"
+      ></div>
+
+      <!-- Scene 3: Real Collections (Magazines -> Frames) -->
+      <div
+        id="s3-catalog"
+        class="scene-host"
+        data-composition-id="s3-catalog"
+        data-composition-src="compositions/scene-3-catalog.html"
+        data-start="8.74"
+        data-duration="4.37"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 3"
+      ></div>
+
+      <!-- Scene 4: Live Interactive Magazine Flipbook (Cover -> Open Spread) -->
+      <div
+        id="s4-flipbook"
+        class="scene-host"
+        data-composition-id="s4-flipbook"
+        data-composition-src="compositions/scene-4-flipbook.html"
+        data-start="13.11"
+        data-duration="4.36"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 4"
+      ></div>
+
+      <!-- Scene 5: Order Form -> Submit Payment Proof -> Track Order -->
+      <div
+        id="s5-workflow"
+        class="scene-host"
+        data-composition-id="s5-workflow"
+        data-composition-src="compositions/scene-5-workflow.html"
+        data-start="17.47"
+        data-duration="3.83"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 5"
+      ></div>
+
+      <!-- Scene 6: Authentic Brand Finale & Outro -->
+      <div
+        id="s6-outro"
+        class="scene-host"
+        data-composition-id="s6-outro"
+        data-composition-src="compositions/scene-6-outro.html"
+        data-start="21.3"
+        data-duration="3.2"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 6"
+      ></div>
+
+      <!-- Music bed: 109.96 BPM steady polished editorial groove -->
+      <audio
+        id="bg-music"
+        class="clip"
+        data-start="0"
+        data-duration="24.5"
+        data-track-index="10"
+        data-volume="0.3"
+        data-fade-in="0.35"
+        data-fade-out="1.4"
+        src="assets/music/happy-beats-business-moves-vol-12-by-ende-dot-app.mp3"
+      ></audio>
+
+      <!-- Motion-coupled SFX (matched strictly to real clip durations) -->
+      <audio
+        id="sfx-veil"
+        class="clip"
+        data-start="1.82"
+        data-duration="0.18"
+        data-track-index="11"
+        data-volume="0.42"
+        src="assets/sfx/impact/impactSoft_medium_001.ogg"
+      ></audio>
+      <audio
+        id="sfx-tap-hero"
+        class="clip"
+        data-start="3.82"
+        data-duration="0.05"
+        data-track-index="11"
+        data-volume="0.46"
+        src="assets/sfx/ui/click2.ogg"
+      ></audio>
+      <audio
+        id="sfx-more"
+        class="clip"
+        data-start="6"
+        data-duration="0.6"
+        data-track-index="11"
+        data-volume="0.36"
+        src="assets/sfx/casino/card-place-1.ogg"
+      ></audio>
+      <audio
+        id="sfx-catalog-swipe"
+        class="clip"
+        data-start="10.93"
+        data-duration="0.55"
+        data-track-index="11"
+        data-volume="0.44"
+        src="assets/sfx/casino/card-slide-1.ogg"
+      ></audio>
+      <audio
+        id="sfx-flip-tap"
+        class="clip"
+        data-start="14.73"
+        data-duration="0.05"
+        data-track-index="11"
+        data-volume="0.48"
+        src="assets/sfx/ui/click2.ogg"
+      ></audio>
+      <audio
+        id="sfx-flip-page"
+        class="clip"
+        data-start="14.88"
+        data-duration="0.55"
+        data-track-index="12"
+        data-volume="0.44"
+        src="assets/sfx/casino/card-slide-1.ogg"
+      ></audio>
+      <audio
+        id="sfx-wf-1"
+        class="clip"
+        data-start="18.85"
+        data-duration="0.55"
+        data-track-index="11"
+        data-volume="0.4"
+        src="assets/sfx/casino/card-slide-1.ogg"
+      ></audio>
+      <audio
+        id="sfx-wf-2"
+        class="clip"
+        data-start="20.05"
+        data-duration="0.55"
+        data-track-index="11"
+        data-volume="0.4"
+        src="assets/sfx/casino/card-slide-1.ogg"
+      ></audio>
+      <audio
+        id="sfx-finale"
+        class="clip"
+        data-start="22.37"
+        data-duration="1.4"
+        data-track-index="11"
+        data-volume="0.46"
+        src="assets/sfx/impact/impactBell_heavy_000.ogg"
+      ></audio>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const mainTl = gsap.timeline({ paused: true });
+      mainTl.to({}, { duration: 24.5 });
+      window.__timelines['main'] = mainTl;
+    </script>
+  </body>
+</html>

@@ -9,12 +9,13 @@ import { whatsappNumber } from '../../shared/utils/social'
 import useAsync from '../../shared/hooks/useAsync'
 import OrderTrackingView, { OrderStatusBadge as OrderStatus, TrackingCard as Card, trackingDateText as dateText } from '../../shared/ui/OrderTrackingView'
 import { paymentSummaryFor } from '../../shared/utils/advancePayment'
+import { itemDisplayQty } from '../../shared/utils/orders'
 
 const initials = (name = '') => name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('') || 'A'
 const GEOCODER_URL = import.meta.env.VITE_REVERSE_GEOCODER_URL || 'https://nominatim.openstreetmap.org/reverse'
 
 function OrderListItem({ order, selected, onClick }) {
-  const itemText = (order.items || []).map((item) => `${item.name}${item.qty > 1 ? ` × ${item.qty}` : ''}`).join(', ')
+  const itemText = (order.items || []).map((item) => { const qty = itemDisplayQty(item); return `${item.name}${qty > 1 ? ` × ${qty}` : ''}` }).join(', ')
   const payment = paymentSummaryFor(order)
   const showPayTag = payment.requiredAdvance > 0 || Boolean(order.latestPayment) || payment.verifiedAdvance > 0
   return <button type="button" onClick={onClick} aria-current={selected ? 'true' : undefined} className={`mb-2 flex min-h-12 w-full items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors ${selected ? 'border-[#532F30] bg-[#F6EFEE] shadow-[inset_0_0_0_1px_#532F30]' : 'border-[#E6E2D8] bg-[#FFFEFB] hover:bg-[#F7F5F0]'}`}>

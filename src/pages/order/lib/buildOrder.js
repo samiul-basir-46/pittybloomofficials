@@ -51,8 +51,9 @@ export function buildMagazineOrder({ id, draft, copies, occasions, addons, magaz
     const reference = photoStore.list(a.referenceKey)[0]
     cartItems.push({
       kind: 'addon', id: a.id, name: a.name, image: a.image,
-      optionLabel: [a.optionLabel, a.design?.name].filter(Boolean).join(' · ') || 'Add-on', qty: a.qty || 1, price: a.price,
+      optionLabel: [a.optionLabel, a.borderColor ? `${a.borderColor.name} border` : '', a.design?.name].filter(Boolean).join(' · ') || 'Add-on', qty: a.qty || 1, price: a.price,
       ...(a.design ? { design: { id: a.design.id, name: a.design.name || '', image: a.design.image } } : {}),
+      ...(a.borderColor ? { details: [{ label: 'Border color', value: a.borderColor.name }], meta: { borderColor: a.borderColor.name, borderColorId: a.borderColor.id, borderColorHex: a.borderColor.hex } } : {}),
       photos: {
         count: photos.length,
         files: photos.map(({ id, name, size, type, storageKey }) => ({ id, name, size, type, storageKey })),

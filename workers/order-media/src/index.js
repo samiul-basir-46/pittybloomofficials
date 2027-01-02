@@ -85,8 +85,9 @@ function corsHeaders(request, env) {
   if (!allowed.includes(origin)) return null
   return {
     'Access-Control-Allow-Origin': origin,
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-File-Name',
+    'Access-Control-Expose-Headers': 'X-Image-Variant, Content-Length, ETag',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   }
@@ -111,20 +112,26 @@ export default {
     // Uploaded catalog images, product-card images and book previews are public. Anyone may view them from
     // any site (local dev, preview channels, custom domains); only writes need an allowed origin.
     const isPublicImageRead = ['GET', 'HEAD'].includes(request.method) && /^\/(catalog-images\/|manual-order-cards\/|books\/book-[a-z0-9-]{8,80}\/(pages\/\d{1,5}|source)$)/.test(url.pathname)
-    if (!cors && isPublicImageRead) cors = { 'Access-Control-Allow-Origin': '*' }
+    if (!cors && isPublicImageRead) cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Image-Variant, Content-Length, ETag' }
     if (!cors) return json({ error: 'Origin is not allowed.' }, 403)
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
     if (url.pathname === '/guest-orders' && request.method === 'POST') return handleGuestOrder(request, env, cors)
     if (url.pathname === '/advance-payments' && request.method === 'POST') return handleAdvancePaymentSubmit(request, env, cors)
     if (url.pathname === '/steadfast/webhook' && request.method === 'POST') return handleSteadfastWebhook(request, env, ctx, cors)
     const manualCardImage = url.pathname.match(/^\/manual-order-cards\/(polaroids|frames|miniMagazines|magazines|songBooks)$/)
-    if (manualCardImage && request.method === 'GET') {
-      const object = await env.MEDIA_BUCKET.get(`manual-order-cards/${manualCardImage[1]}`)
+    if (manualCardImage && ['GET', 'HEAD'].includes(request.method)) {
+      const key = `manual-order-cards/${manualCardImage[1]}`
+      const object = request.method === 'HEAD' ? await env.MEDIA_BUCKET.head(key) : await env.MEDIA_BUCKET.get(key)
       if (!object) return json({ error: 'No product card image has been uploaded yet.' }, 404, cors)
       const headers = new Headers(cors)
       object.writeHttpMetadata(headers)
+      if (object.httpEtag) headers.set('ETag', object.httpEtag)
+      if (Number.isFinite(object.size)) headers.set('Content-Length', String(object.size))
       headers.set('Cache-Control', 'public, max-age=31536000, immutable')
-      return new Response(object.body, { headers })
+      if (object.httpEtag && request.headers.get('If-None-Match') === object.httpEtag) {
+        return new Response(null, { status: 304, headers })
+      }
+      return new Response(request.method === 'HEAD' ? null : object.body, { headers })
     }
     if (manualCardImage && ['PUT', 'DELETE'].includes(request.method)) {
       const adminClaims = await verifyFirebaseToken(request, env).catch(() => null)
@@ -146,23 +153,50 @@ export default {
       })
       return json({ ok: true }, 201, cors)
     }
+    const catalogThumb = url.pathname.match(/^\/catalog-images\/([a-zA-Z0-9_-]{8,80})\/thumb$/)
+    if (catalogThumb && request.method === 'PUT') {
+      const adminClaims = await verifyFirebaseToken(request, env).catch(() => null)
+      if (!adminClaims || !await hasAdminRole(request, env, adminClaims)) return json({ error: 'Admin access is required to manage catalog thumbnails.' }, 403, cors)
+      const contentType = request.headers.get('Content-Type')?.split(';')[0]?.trim() || ''
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) return json({ error: 'Choose a JPG, PNG, or WebP image.' }, 415, cors)
+      const image = await readLimitedBody(request.body)
+      if (image === null || image.byteLength > 2 * 1024 * 1024) return json({ error: 'Thumbnail images must be 2 MB or smaller.' }, 413, cors)
+      if (!image.byteLength) return json({ error: 'The uploaded thumbnail is empty.' }, 400, cors)
+      await env.MEDIA_BUCKET.put(`catalog-images/${catalogThumb[1]}-thumb`, image, {
+        httpMetadata: { contentType, cacheControl: 'public, max-age=31536000, immutable' },
+      })
+      return json({ ok: true }, 201, cors)
+    }
     const catalogImage = url.pathname.match(/^\/catalog-images\/([a-zA-Z0-9_-]{8,80})$/)
-    if (catalogImage && request.method === 'GET') {
-      const object = await env.MEDIA_BUCKET.get(`catalog-images/${catalogImage[1]}`)
+    if (catalogImage && ['GET', 'HEAD'].includes(request.method)) {
+      const wantThumb = url.searchParams.get('w') === 'thumb'
+      const thumbKey = `catalog-images/${catalogImage[1]}-thumb`
+      const origKey = `catalog-images/${catalogImage[1]}`
+      const readObj = (key) => (request.method === 'HEAD' ? env.MEDIA_BUCKET.head(key) : env.MEDIA_BUCKET.get(key))
+      let object = wantThumb ? await readObj(thumbKey) : null
+      let variant = object ? 'thumb' : 'original'
+      if (!object) object = await readObj(origKey)
       if (!object) return json({ error: 'Image not found.' }, 404, cors)
       const headers = new Headers(cors)
       object.writeHttpMetadata(headers)
-      headers.set('Cache-Control', 'public, max-age=31536000, immutable')
+      if (object.httpEtag) headers.set('ETag', object.httpEtag)
+      if (Number.isFinite(object.size)) headers.set('Content-Length', String(object.size))
+      // Keep fallback short-cached so browsers pick up the tiny thumbnail as soon as it is generated.
+      headers.set('Cache-Control', wantThumb && variant === 'original' ? 'public, max-age=300' : 'public, max-age=31536000, immutable')
+      headers.set('X-Image-Variant', variant)
       headers.set('Content-Disposition', 'inline')
       headers.set('X-Content-Type-Options', 'nosniff')
-      return new Response(object.body, { headers })
+      if (object.httpEtag && request.headers.get('If-None-Match') === object.httpEtag) {
+        return new Response(null, { status: 304, headers })
+      }
+      return new Response(request.method === 'HEAD' ? null : object.body, { headers })
     }
     if (catalogImage && ['PUT', 'DELETE'].includes(request.method)) {
       const adminClaims = await verifyFirebaseToken(request, env).catch(() => null)
       if (!adminClaims || !await hasAdminRole(request, env, adminClaims)) return json({ error: 'Admin access is required to manage catalog images.' }, 403, cors)
       const key = `catalog-images/${catalogImage[1]}`
       if (request.method === 'DELETE') {
-        await env.MEDIA_BUCKET.delete(key)
+        await env.MEDIA_BUCKET.delete([key, `${key}-thumb`])
         return json({ ok: true }, 200, cors)
       }
       const contentType = request.headers.get('Content-Type')?.split(';')[0]?.trim() || ''

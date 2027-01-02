@@ -181,7 +181,7 @@ export default function ManualOrderCatalogPage() {
       <p className="text-xs font-semibold uppercase tracking-[.16em] text-brand">Order setup</p>
       <h1 className="mt-1 font-serif text-3xl">Manual order products</h1>
       <p className="mt-2 max-w-3xl text-sm leading-6 text-ink/60">Change the product cards customers see, upload card photos to Cloudflare, control which products are available, and manage prices and item limits.</p>
-      <p className="mt-2 text-xs text-ink/55">Changes save automatically after you stop editing. You can also save them now.</p>
+      <p className="mt-2 text-xs text-ink/55">Changes save automatically after you stop editing. To mark a product <strong>Stock Out</strong> on both the main website and guest order at once, use <Link to="/admin/product-stock" className="font-semibold text-brand underline">Product Stock</Link>.</p>
     </div>
 
     {cards.map((card) => <section key={card.id} className="rounded-2xl border border-sand bg-white p-4 shadow-sm sm:p-6">

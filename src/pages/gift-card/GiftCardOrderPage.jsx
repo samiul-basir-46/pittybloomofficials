@@ -4,8 +4,11 @@ import { ArrowRight, CheckCircle2, ChevronDown, ShoppingBag } from 'lucide-react
 import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
 import useAsync from '../../shared/hooks/useAsync'
+import useProductStock from '../../shared/hooks/useProductStock'
 import useDeliveryCharges from '../../shared/hooks/useDeliveryCharges'
 import useDeliveryPhoneAutofill from '../../shared/hooks/useDeliveryPhoneAutofill'
+import { StockOutOrderBlock } from '../../shared/ui/StockOutNotice'
+import { isItemInactive } from '../../shared/utils/productStock'
 import { getGiftCard, ordersApi } from '../../shared/services/contentService'
 import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
@@ -29,6 +32,7 @@ export default function GiftCardOrderPage() {
   const { user } = useAuth()
   const { tryAutofill } = useDeliveryPhoneAutofill(user?.uid)
   const { data: card, loading } = useAsync(() => getGiftCard(), [])
+  const { loading: stockLoading, isStockOut, noteFor } = useProductStock()
   const cartMode = params.get('mode') === 'cart'
   const [sizeId, setSizeId] = useState(params.get('size') || '')
   const [letter, setLetter] = useState({ from: '', text: '' })
@@ -41,7 +45,8 @@ export default function GiftCardOrderPage() {
   const [step, setStep] = useState(0) // 0 = your card, 1 = delivery
   const requestKey = useRef(uid())
 
-  if (loading) return <p className="py-32 text-center text-ink/60">Loading…</p>
+  if (loading || stockLoading) return <p className="py-32 text-center text-ink/60">Loading…</p>
+  if ((isStockOut('giftCards') || isItemInactive(card)) && !placedOrder) return <StockOutOrderBlock productName={card?.title || 'Gift Cards'} note={noteFor('giftCards')} backTo="/gift-card" backLabel="Back to Gift Card" />
   const sizes = card ? availableSizes(card) : []
   if (!card || !sizes.length) return <div className="py-24 text-center">The Gift Card is unavailable right now. <Link className="text-brand underline" to="/">Go home</Link></div>
   const size = sizes.find((row) => row.id === sizeId) ?? sizes[0]

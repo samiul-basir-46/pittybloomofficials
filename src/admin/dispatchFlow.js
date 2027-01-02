@@ -50,6 +50,28 @@ export const shipmentFields = (result, form, now = new Date(), order = null) => 
 
 export const hasShipment = (order) => Boolean(order?.trackingNumber || order?.tracking_code || order?.consignmentId || order?.consignment_id || order?.steadfastConsignment)
 
+// Admin-created manual orders (/admin/orders/new) only — never website Google-login or guest orders.
+export const isManualAdminOrder = (order) => Boolean(
+  order && (
+    order.orderType === 'admin-entry'
+    || /^Admin entry\b/i.test(String(order.source || '').trim())
+    || /^PB-\d{6}-M\d+$/i.test(String(order.id || '').trim())
+  )
+)
+
+export const getManualOrderStreetAddress = (order) => {
+  if (!order) return ''
+  const explicit = String(order.deliveryInfo?.address ?? order.customer?.deliveryAddress ?? '').trim()
+  if (explicit) return explicit
+  const full = String(order.customer?.address ?? '').trim()
+  const city = String(order.deliveryInfo?.city ?? '').trim()
+  if (!full) return ''
+  if (city && full.toLowerCase() === city.toLowerCase()) return ''
+  return full
+}
+
+export const hasManualOrderAddress = (order) => Boolean(getManualOrderStreetAddress(order))
+
 export const readPendingShipment = (orderId, storage = globalThis.localStorage) => {
   try { return JSON.parse(storage?.getItem(pendingKey(orderId)) || 'null') } catch { return null }
 }
@@ -69,6 +91,9 @@ const saveWithRetry = async (save, attempts = 2) => {
 // { ok:false, stage:'save', fields, message } when Steadfast created the shipment but the local record could not be written.
 export async function dispatchOrder({ order, form, email = '', createConsignment, recordShipment, storage = globalThis.localStorage }) {
   if (hasShipment(order)) return { ok: false, stage: 'duplicate', message: 'This order already has a courier shipment. Open the tracking details instead of dispatching again.' }
+  if (isManualAdminOrder(order) && !String(form?.recipient_address ?? '').trim()) {
+    return { ok: false, stage: 'validation', message: 'Delivery address is required before dispatching this manual order.' }
+  }
   const pending = readPendingShipment(order.id, storage)
   if (pending) return finishSave({ order, fields: pending, recordShipment, storage })
   let result

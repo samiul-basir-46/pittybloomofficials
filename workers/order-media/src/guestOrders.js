@@ -1,7 +1,8 @@
 const FIRESTORE = 'https://firestore.googleapis.com/v1/projects'
 import { dateOffsetFromDhaka, expeditedSurcharge, minimumDeliveryOffset, ORDER_IMAGE_TYPES } from '../../../src/shared/utils/manualOrderRules.js'
-import { frameSizeIdFor } from '../../../src/shared/utils/frameSizeMapping.js'
+import { borderColorsForFrameSize, findFrameBorderColor, frameSizeIdFor, parseFrameBorderColors } from '../../../src/shared/utils/frameSizeMapping.js'
 import { MANUAL_ORDER_CATALOG_DEFAULTS, MANUAL_ORDER_TYPE_TO_CARD, mergeManualOrderCatalog, miniPhotoLimits } from '../../../src/pages/manual-order/catalog.js'
+import { isProductStockOut, normalizeProductStock, stockKeyForManualType, stockProductLabel } from '../../../src/shared/utils/productStock.js'
 
 const IMAGE_TYPES = ORDER_IMAGE_TYPES
 // Customer photos are stored exactly as sent (no resizing), streamed straight into R2. 100 MB is the Workers request-body ceiling.
@@ -90,26 +91,38 @@ function parseProductOptions(value = '') {
   }).filter((option) => option.label && Number.isFinite(option.price) && option.price > 0)
 }
 
-// Every design uploaded in Admin > Frames, so the guest form only ever accepts designs that really exist.
-async function loadFrameDesigns(project, frameOptions) {
+// Every design uploaded in Admin > Frames, so the guest form only ever accepts active designs that really exist.
+// Also tracks sizes where every configured frame product is Inactive so custom designs cannot bypass an out-of-stock frame.
+async function loadFrameCatalog(project, frameOptions) {
   try {
     const response = await fetch(`${docsBase(project)}:runQuery`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ structuredQuery: { from: [{ collectionId: 'contentData' }], where: { fieldFilter: { field: { fieldPath: 'group' }, op: 'EQUAL', value: { stringValue: 'frameProducts' } } } } }),
     })
-    if (!response.ok) return []
+    if (!response.ok) return { designs: [], inactiveSizeIds: new Set(), frames: [] }
     const rows = await response.json()
     const designs = new Map()
+    const frames = []
+    const activeSizes = new Set()
+    const seenSizes = new Set()
     for (const row of Array.isArray(rows) ? rows : []) {
       const value = row?.document ? decodeFields(row.document.fields ?? {}).value : null
-      if (!value || value.status === 'Inactive' || !Array.isArray(value.designs)) continue
+      if (!value) continue
       const sizeId = frameSizeIdFor(value, frameOptions)
+      if (sizeId) seenSizes.add(sizeId)
+      if (value.status === 'Inactive') continue
+      if (sizeId) activeSizes.add(sizeId)
+      const frameId = String(value.id || '').slice(0, 80)
+      const borderColors = parseFrameBorderColors(value.borderColors)
+      frames.push({ id: frameId, sizeId, title: value.title || '', description: value.description || '', status: value.status || 'Available', borderColors })
+      if (!Array.isArray(value.designs)) continue
       for (const design of value.designs) {
-        if (design?.id && design.image && sizeId && !designs.has(String(design.id))) designs.set(String(design.id), { id: String(design.id).slice(0, 80), name: text(design.name, 80), image: String(design.image).slice(0, 600), sizeId, price: Number(value.price) || 0 })
+        if (design?.id && design.image && sizeId && !designs.has(String(design.id))) designs.set(String(design.id), { id: String(design.id).slice(0, 80), name: text(design.name, 80), image: String(design.image).slice(0, 600), sizeId, frameId, price: Number(value.price) || 0 })
       }
     }
-    return [...designs.values()]
-  } catch { return [] }
+    const inactiveSizeIds = new Set([...seenSizes].filter((sizeId) => !activeSizes.has(sizeId)))
+    return { designs: [...designs.values()], inactiveSizeIds, frames }
+  } catch { return { designs: [], inactiveSizeIds: new Set(), frames: [] } }
 }
 
 async function loadCatalogGroup(project, group) {
@@ -136,9 +149,10 @@ async function trustedCatalog(project) {
   const sizeDocs = await Promise.all(DEFAULT_SIZES.map((size) => getFirestoreDoc(project, `contentData/printSizes--${encodeURIComponent(size.id)}`)))
   const settingsDoc = await getFirestoreDoc(project, 'contentData/orderSettings--singleton')
   const manualOrderDoc = await getFirestoreDoc(project, 'contentData/manualOrderCatalog--singleton')
+  const productStockDoc = await getFirestoreDoc(project, 'contentData/productStock--singleton')
   const frameProduct = frameDoc?.value
   const frameOptions = frameProduct ? parseProductOptions(frameProduct.options) : DEFAULT_FRAME_OPTIONS
-  const frameDesigns = await loadFrameDesigns(project, frameOptions)
+  const { designs: frameDesigns, inactiveSizeIds: inactiveFrameSizeIds, frames: frameProducts } = await loadFrameCatalog(project, frameOptions)
   const legacyStripOptions = parseProductOptions(photoStripDoc?.value?.options)
   const stripQuantities = legacyStripOptions.map((option) => Number(option.label.match(/\d+/)?.[0]) || 1)
   const photoStripProduct = photoStripDoc?.value ? {
@@ -157,6 +171,8 @@ async function trustedCatalog(project) {
   })
   return {
     frameDesigns,
+    frameProducts,
+    inactiveFrameSizeIds,
     frameOptions,
     photoStripProduct,
     polaroidProducts: normalizedPolaroids,
@@ -168,6 +184,7 @@ async function trustedCatalog(project) {
     sizes: configuredSizes,
     deliverySettings: settingsDoc?.value ?? {},
     manualOrderCatalog: mergeManualOrderCatalog(manualOrderDoc?.value ?? MANUAL_ORDER_CATALOG_DEFAULTS),
+    productStock: normalizeProductStock(productStockDoc?.value ?? {}),
   }
 }
 
@@ -215,6 +232,10 @@ function buildItem(input, config, photos, referenceFile) {
   if (!Number.isSafeInteger(quantity) || quantity < 1) throw new Error('One item has an invalid quantity.')
   const cardId = MANUAL_ORDER_TYPE_TO_CARD[input.type]
   const card = cardId ? config.manualOrderCatalog[cardId] : null
+  const stockKey = stockKeyForManualType(input.type, input.productId)
+  if (isProductStockOut(config.productStock, stockKey)) {
+    throw new Error(`${stockProductLabel(stockKey, card?.title || 'This product')} is currently out of stock. Remove it and try again.`)
+  }
   if (input.type !== 'catalog-addon' && !card?.enabled) throw new Error('One of the selected products is no longer available. Remove it and try again.')
   if (input.type === 'catalog-addon') {
     const addon = config.catalogAddons?.find((row) => row.id === String(input.productId) && row.status !== 'Inactive')
@@ -258,12 +279,43 @@ function buildItem(input, config, photos, referenceFile) {
     if (quantity > Number(card.maxQuantity || 20)) throw new Error(`A repeated frame setup cannot exceed ${Number(card.maxQuantity || 20)} frames.`)
     const option = config.frameOptions.find((row) => row.id === input.optionId)
     if (!option) throw new Error('A selected frame size is no longer available. Please choose another size.')
+    if (config.inactiveFrameSizeIds?.has(option.id)) throw new Error('This frame is currently out of stock. Remove it and try again.')
     const designs = config.frameDesigns ?? []
     const ownDesign = String(input.designId) === 'custom'
     const design = ownDesign ? { id: 'custom', name: 'My own design', image: '', sizeId: option.id, custom: true } : designs.find((row) => row.id === String(input.designId))
     if (!design) throw new Error('Choose a design for each frame.')
     if (design.sizeId !== option.id) throw new Error('The selected design is not available for this frame size. Choose a matching design.')
-    return { kind: 'frame', id: 'frame', name: card.title, optionLabel: `${option.label} - ${design.name || 'Selected design'}${quantity > 1 ? ` × ${quantity}` : ''}`, design: { id: design.id, name: design.name, image: design.image, ...(ownDesign ? { custom: true } : {}) }, qty: quantity, price: Number(design.price) > 0 ? Number(design.price) : option.price, note: notes, meta: { frameSizeId: option.id, frameDesignId: design.id, frameGroupId: text(input.groupKey, 80), frameConfigurationId: text(input.key, 80) }, details: [{ label: 'Frame size', value: option.label }, { label: 'Selected design', value: design.name || 'Selected design' }, ...(quantity > 1 ? [{ label: 'Quantity', value: String(quantity) }] : [])], photos: { count: photos.length, files: photos, names: photos.map((file) => file.name) } }
+    const borderColors = borderColorsForFrameSize(config.frameProducts, option.id, config.frameOptions, {
+      frameId: ownDesign ? '' : (design.frameId || ''),
+    })
+    const borderColor = borderColors.length
+      ? findFrameBorderColor(borderColors, input.borderColorId || input.borderColor)
+      : null
+    if (borderColors.length && !borderColor) throw new Error('Choose a border color for each frame.')
+    return {
+      kind: 'frame',
+      id: 'frame',
+      name: card.title,
+      optionLabel: `${option.label} - ${design.name || 'Selected design'}${borderColor ? ` · ${borderColor.name} border` : ''}${quantity > 1 ? ` × ${quantity}` : ''}`,
+      design: { id: design.id, name: design.name, image: design.image, ...(ownDesign ? { custom: true } : {}) },
+      qty: quantity,
+      price: Number(design.price) > 0 ? Number(design.price) : option.price,
+      note: notes,
+      meta: {
+        frameSizeId: option.id,
+        frameDesignId: design.id,
+        frameGroupId: text(input.groupKey, 80),
+        frameConfigurationId: text(input.key, 80),
+        ...(borderColor ? { borderColor: borderColor.name, borderColorId: borderColor.id, borderColorHex: borderColor.hex } : {}),
+      },
+      details: [
+        { label: 'Frame size', value: option.label },
+        { label: 'Selected design', value: design.name || 'Selected design' },
+        ...(borderColor ? [{ label: 'Border color', value: borderColor.name }] : []),
+        ...(quantity > 1 ? [{ label: 'Quantity', value: String(quantity) }] : []),
+      ],
+      photos: { count: photos.length, files: photos, names: photos.map((file) => file.name) },
+    }
   }
   if (input.type === 'mini-magazine') {
     const product = config.miniMagazines?.find((row) => row.id === String(input.productId)) ?? config.miniMagazines?.[0]

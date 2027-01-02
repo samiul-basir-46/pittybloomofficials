@@ -333,4 +333,59 @@ describe('Admin AddOrderPage Magazine size & pages + Production Summary', () => 
     fireEvent.click(screen.getByRole('button', { name: /^Clear$/i }))
     expect(screen.getByLabelText(/Delivery address/i).value).toBe('')
   })
+
+  it('keeps Delivery address empty by default and allows saving a manual order without an address', async () => {
+    mockCreateManual.mockImplementation(async (order) => ({ ...order, id: 'PB-270101-M01' }))
+
+    render(
+      <MemoryRouter>
+        <AddOrderPage />
+      </MemoryRouter>,
+    )
+
+    const addressInput = screen.getByLabelText(/Delivery address/i)
+    expect(addressInput.value).toBe('')
+
+    fireEvent.change(screen.getByLabelText(/Order \/ Delivery phone/i), { target: { value: '01712345678' } })
+    fireEvent.change(screen.getByLabelText(/Customer name/i), { target: { value: 'Mushfiq' } })
+    fireEvent.change(screen.getByLabelText(/City \/ district/i), { target: { value: 'Cumilla' } })
+
+    fireEvent.click(screen.getByRole('button', { name: /Save order/i }))
+
+    await waitFor(() => expect(mockCreateManual).toHaveBeenCalledTimes(1))
+    const savedOrder = mockCreateManual.mock.calls[0][0]
+    expect(savedOrder.orderType).toBe('admin-entry')
+    expect(savedOrder.customer.address).toBe('')
+    expect(savedOrder.customer.deliveryAddress).toBe('')
+    expect(savedOrder.deliveryInfo.address).toBe('')
+    expect(savedOrder.deliveryInfo.city).toBe('Cumilla')
+    expect(mockNavigate).toHaveBeenCalledWith('/admin/orders/PB-270101-M01')
+  })
+
+  it('clears validation error automatically after correcting the field and saves cleanly on retry', async () => {
+    mockCreateManual.mockImplementation(async (order) => ({ ...order, id: 'PB-270101-M02' }))
+
+    render(
+      <MemoryRouter>
+        <AddOrderPage />
+      </MemoryRouter>,
+    )
+
+    // First attempt with invalid phone number (e.g. a name typed into phone field)
+    fireEvent.change(screen.getByLabelText(/Order \/ Delivery phone/i), { target: { value: 'Mushfiq' } })
+    fireEvent.change(screen.getByLabelText(/Customer name/i), { target: { value: 'Mushfiq' } })
+    fireEvent.click(screen.getByRole('button', { name: /Save order/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/valid order \/ delivery phone/i)
+    expect(mockCreateManual).not.toHaveBeenCalled()
+
+    // Fix the phone field — error should clear immediately without staying stuck
+    fireEvent.change(screen.getByLabelText(/Order \/ Delivery phone/i), { target: { value: '01409389402' } })
+    expect(screen.queryByRole('alert')).toBeNull()
+
+    // Save again — succeeds cleanly
+    fireEvent.click(screen.getByRole('button', { name: /Save order/i }))
+    await waitFor(() => expect(mockCreateManual).toHaveBeenCalledTimes(1))
+    expect(mockNavigate).toHaveBeenCalledWith('/admin/orders/PB-270101-M02')
+  })
 })

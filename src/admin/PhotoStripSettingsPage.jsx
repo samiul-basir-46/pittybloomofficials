@@ -1,4 +1,6 @@
 import ItemManager from './ItemManager'
+import ThumbnailOptimizerBanner from './ThumbnailOptimizerBanner'
+import useAsync from '../shared/hooks/useAsync'
 import { productsApi, withPhotoStripPricing } from '../shared/services/contentService'
 
 const photoStripApi = {
@@ -11,14 +13,17 @@ const photoStripApi = {
 }
 
 export default function PhotoStripSettingsPage() {
-  return <ItemManager
+  const { data: stripsData } = useAsync(photoStripApi.list)
+  const strips = Array.isArray(stripsData) ? stripsData : []
+  const designImageUrls = strips.flatMap((item) => [item?.image, ...(Array.isArray(item?.designs) ? item.designs.map((design) => design?.image) : [])]).filter(Boolean)
+  return <><ThumbnailOptimizerBanner urls={designImageUrls} label="Photo Strip design images" /><ItemManager
     title="Photo Strip"
     note="No Photo Strip product is created automatically. Add it here when you are ready; its name, cover, prices, and customer designs are managed together."
     api={photoStripApi}
     fields={[
       { name: 'name', label: 'Product name', required: true },
       { name: 'image', label: 'Cover image', type: 'image', required: true },
-      { name: 'status', label: 'Availability', type: 'select', options: ['Available', 'Coming soon'] },
+      { name: 'status', label: 'Availability', type: 'select', options: ['Available', 'Inactive', 'Coming soon'] },
       { name: 'description', label: 'Description', type: 'textarea', rows: 3 },
       { name: 'unitPrice', label: 'Single price per strip (৳)', type: 'number', required: true },
       { name: 'packs', label: 'Combo offers (optional)', type: 'packs' },
@@ -38,5 +43,5 @@ export default function PhotoStripSettingsPage() {
       if (item.status === 'Available' && !item.designs?.some((design) => design?.id && design.image)) return 'Add at least one customer design before making Photo Strip available.'
       return ''
     }}
-  />
+  /></>
 }

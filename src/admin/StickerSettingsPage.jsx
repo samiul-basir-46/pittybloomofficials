@@ -15,7 +15,7 @@ export default function StickerSettingsPage() {
     fields={[
       { name: 'name', label: 'Product name', required: true },
       { name: 'image', label: 'Cover image', type: 'image', required: true },
-      { name: 'status', label: 'Availability', type: 'select', options: ['Available', 'Coming soon'] },
+      { name: 'status', label: 'Availability', type: 'select', options: ['Available', 'Inactive', 'Coming soon'] },
       { name: 'description', label: 'Description', type: 'textarea', rows: 3 },
       { name: 'options', label: 'Options & prices', type: 'options', required: true },
     ]}

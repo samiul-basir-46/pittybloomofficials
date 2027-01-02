@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useMatch } from 'react-router-dom'
-import { Banknote, BookOpen, Check, CircleCheck, Gift, CircleX, ClipboardList, ExternalLink, Image as ImageIcon, LayoutDashboard, LogOut, Menu, PackagePlus, Settings, SlidersHorizontal, Truck, Upload, Wallet, X } from 'lucide-react'
+import { Banknote, BookOpen, Check, CircleCheck, Gift, CircleX, ClipboardList, ExternalLink, Image as ImageIcon, LayoutDashboard, LogOut, Menu, PackagePlus, PackageX, Settings, SlidersHorizontal, Truck, Upload, Wallet, X } from 'lucide-react'
 import { SECTIONS } from './sections'
 import { dismissBookUpload, getBookUploads, subscribeBookUploads } from '../shared/services/bookUploadQueue'
 import { advancePaymentsApi } from '../shared/services/advancePaymentService'
-import { ordersApi } from '../shared/services/contentService'
+import { getProductStock, ordersApi } from '../shared/services/contentService'
 import { PAYMENT_STATUS } from '../shared/utils/advancePayment'
+import { countStockOutProducts } from '../shared/utils/productStock'
 import { useAdminAuth } from './AdminAuthContext'
 
 const NAV_GROUPS = [
@@ -20,6 +21,7 @@ const NAV_GROUPS = [
     { to: '/admin/cancelled-orders', label: 'Cancelled orders', icon: CircleX },
   ] },
   { title: 'Catalog', links: [
+    { to: '/admin/product-stock', label: 'Product Stock', icon: PackageX },
     ...SECTIONS.filter((s) => ['best-selling', 'more-products', 'magazines', 'magazine-filters', 'song-books', 'addons'].includes(s.path)).map((s) => ({ to: `/admin/${s.path}`, label: s.title, icon: s.icon })),
     { to: '/admin/sticker-settings', label: 'Sticker', icon: PackagePlus, iconSrc: '/images/sticker.png' },
     { to: '/admin/frame-settings', label: 'Frame settings', icon: ImageIcon },
@@ -92,6 +94,7 @@ export default function AdminLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [pendingPayments, setPendingPayments] = useState(0)
   const [dispatchedCount, setDispatchedCount] = useState(0)
+  const [stockOutCount, setStockOutCount] = useState(0)
   const navRef = useRef(null)
   const hasMeasuredPillRef = useRef(false)
   const [navPill, setNavPill] = useState({ top: 0, height: 0, visible: false, animate: false })
@@ -121,7 +124,24 @@ export default function AdminLayout() {
     const onResize = () => measure(false)
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
-  }, [location.pathname, menuOpen, pendingPayments, dispatchedCount])
+  }, [location.pathname, menuOpen, pendingPayments, dispatchedCount, stockOutCount])
+
+  useEffect(() => {
+    if (!user || !isAdmin || typeof getProductStock !== 'function') return undefined
+    let active = true
+    const loadStock = () => {
+      Promise.resolve(getProductStock())
+        .then((next) => { if (active) setStockOutCount(countStockOutProducts(next)) })
+        .catch(() => {})
+    }
+    loadStock()
+    const onStockUpdated = (event) => {
+      if (event?.detail) setStockOutCount(countStockOutProducts(event.detail))
+      else loadStock()
+    }
+    window.addEventListener('pb:stock-updated', onStockUpdated)
+    return () => { active = false; window.removeEventListener('pb:stock-updated', onStockUpdated) }
+  }, [user, isAdmin])
 
   useEffect(() => {
     if (!user || !isAdmin) return undefined
@@ -215,6 +235,11 @@ export default function AdminLayout() {
                         <span className={`inline-flex min-w-5 items-center justify-center gap-1 rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums transition-colors duration-200 ${isActive ? 'bg-white text-brand' : 'bg-brand text-white'}`}>
                           {!isActive && <span className="size-1.5 rounded-full bg-amber-300 animate-pulse" aria-hidden="true" />}
                           {pendingPayments}
+                        </span>
+                      )}
+                      {to === '/admin/product-stock' && stockOutCount > 0 && (
+                        <span className={`inline-flex min-w-5 items-center justify-center rounded-full px-1.5 py-0.5 text-[11px] font-bold tabular-nums transition-colors duration-200 ${isActive ? 'bg-white text-red-700' : 'bg-red-100 text-red-700'}`}>
+                          {stockOutCount}
                         </span>
                       )}
                     </>}

@@ -1,0 +1,799 @@
+{
+  "ok": true,
+  "strict": false,
+  "browserSkipped": false,
+  "lint": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "filesScanned": 6
+  },
+  "runtime": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": []
+  },
+  "layout": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 16,
+    "infoCount": 0,
+    "findings": [
+      {
+        "selector": "#s1-eyebrow",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-1-hook.html",
+        "bbox": {
+          "x": 160.25,
+          "y": 446,
+          "width": 759.5,
+          "height": 36
+        },
+        "time": 1.8,
+        "rect": {
+          "left": 160.25,
+          "top": 446,
+          "right": 919.75,
+          "bottom": 482,
+          "width": 759.5,
+          "height": 36
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "GIFTS THAT HOLD YOUR FAVOURITE MOMENTS",
+        "message": "<p> \"GIFTS THAT HOLD YOUR FAVOURITE MOMENTS\" is outside the safe area: YouTube Shorts (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 1.8,
+        "lastSeen": 1.8,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          1.8
+        ]
+      },
+      {
+        "selector": "#s1-headline",
+        "dataAttributes": {
+          "data-var-text": "hook-headline"
+        },
+        "sourceFile": "compositions/scene-1-hook.html",
+        "bbox": {
+          "x": 177.45,
+          "y": 497.5,
+          "width": 725.08,
+          "height": 203.3
+        },
+        "time": 1.8,
+        "rect": {
+          "left": 177.45,
+          "top": 497.5,
+          "right": 902.53,
+          "bottom": 700.8,
+          "width": 725.08,
+          "height": 203.3
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "A magazine made from your own story.",
+        "message": "<h1> \"A magazine made from your own story.\" is outside the safe area: YouTube Shorts (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 1.8,
+        "lastSeen": 1.8,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          1.8
+        ]
+      },
+      {
+        "selector": "div.s2-stepper > div:nth-of-type(4)",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-2-pick.html",
+        "bbox": {
+          "x": 791.45,
+          "y": 461.36,
+          "width": 118.1,
+          "height": 36
+        },
+        "time": 7.4,
+        "rect": {
+          "left": 791.45,
+          "top": 461.36,
+          "right": 909.55,
+          "bottom": 497.36,
+          "width": 118.1,
+          "height": 36
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "4. Track",
+        "message": "<div> \"4. Track\" is outside the safe area: YouTube Shorts (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 7.4,
+        "lastSeen": 7.4,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          7.4
+        ]
+      },
+      {
+        "selector": "#s2-c2 > div:nth-of-type(2) > p:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-2-pick.html",
+        "bbox": {
+          "x": 643,
+          "y": 991.36,
+          "width": 145.98,
+          "height": 39
+        },
+        "time": 7.4,
+        "rect": {
+          "left": 643,
+          "top": 991.36,
+          "right": 788.98,
+          "bottom": 1030.36,
+          "width": 145.98,
+          "height": 39
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Polaroids",
+        "message": "<p> \"Polaroids\" is outside the safe area: TikTok (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 7.4,
+        "lastSeen": 7.4,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          7.4
+        ]
+      },
+      {
+        "selector": "#s2-c2 > div:nth-of-type(2) > p:nth-of-type(2)",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-2-pick.html",
+        "bbox": {
+          "x": 643,
+          "y": 1031.19,
+          "width": 196.89,
+          "height": 36
+        },
+        "time": 7.4,
+        "rect": {
+          "left": 643,
+          "top": 1031.19,
+          "right": 839.89,
+          "bottom": 1067.19,
+          "width": 196.89,
+          "height": 36
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Classic prints",
+        "message": "<p> \"Classic prints\" is outside the safe area: TikTok (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 7.4,
+        "lastSeen": 7.4,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          7.4
+        ]
+      },
+      {
+        "selector": "#s2-c4 > div:nth-of-type(2) > p:nth-of-type(1)",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-2-pick.html",
+        "bbox": {
+          "x": 643,
+          "y": 1121.19,
+          "width": 173.58,
+          "height": 39
+        },
+        "time": 7.4,
+        "rect": {
+          "left": 643,
+          "top": 1121.19,
+          "right": 816.58,
+          "bottom": 1160.19,
+          "width": 173.58,
+          "height": 39
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Photo Strip",
+        "message": "<p> \"Photo Strip\" is outside the safe area: TikTok (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 7.4,
+        "lastSeen": 7.4,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          7.4
+        ]
+      },
+      {
+        "selector": "#s2-c4 > div:nth-of-type(2) > p:nth-of-type(2)",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-2-pick.html",
+        "bbox": {
+          "x": 643,
+          "y": 1161.02,
+          "width": 197.7,
+          "height": 36
+        },
+        "time": 7.4,
+        "rect": {
+          "left": 643,
+          "top": 1161.02,
+          "right": 840.7,
+          "bottom": 1197.02,
+          "width": 197.7,
+          "height": 36
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Combo offers",
+        "message": "<p> \"Combo offers\" is outside the safe area: TikTok (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 7.4,
+        "lastSeen": 7.4,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          7.4
+        ]
+      },
+      {
+        "selector": "#s3-stepper > div:nth-of-type(4)",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-3-custom.html",
+        "bbox": {
+          "x": 791.45,
+          "y": 332,
+          "width": 118.1,
+          "height": 36
+        },
+        "time": 12.2,
+        "rect": {
+          "left": 791.45,
+          "top": 332,
+          "right": 909.55,
+          "bottom": 368,
+          "width": 118.1,
+          "height": 36
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "4. Track",
+        "message": "<div> \"4. Track\" is outside the safe area: YouTube Shorts (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 12.2,
+        "lastSeen": 12.2,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          12.2
+        ]
+      },
+      {
+        "selector": "#s3-popular",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-3-custom.html",
+        "bbox": {
+          "x": 719.81,
+          "y": 448,
+          "width": 194.19,
+          "height": 36
+        },
+        "time": 12.2,
+        "rect": {
+          "left": 719.81,
+          "top": 448,
+          "right": 914,
+          "bottom": 484,
+          "width": 194.19,
+          "height": 36
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Most Popular",
+        "message": "<span> \"Most Popular\" is outside the safe area: YouTube Shorts (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 12.2,
+        "lastSeen": 12.2,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          12.2
+        ]
+      },
+      {
+        "selector": "span.s3-occasion-pill",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-3-custom.html",
+        "bbox": {
+          "x": 711.61,
+          "y": 720.5,
+          "width": 180.39,
+          "height": 36
+        },
+        "time": 12.2,
+        "rect": {
+          "left": 711.61,
+          "top": 720.5,
+          "right": 892,
+          "bottom": 756.5,
+          "width": 180.39,
+          "height": 36
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Anniversary",
+        "message": "<span> \"Anniversary\" is outside the safe area: YouTube Shorts (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 12.2,
+        "lastSeen": 12.2,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          12.2
+        ]
+      },
+      {
+        "selector": "#s3-ph3 > div:nth-of-type(2)",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-3-custom.html",
+        "bbox": {
+          "x": 761.58,
+          "y": 1018,
+          "width": 88.83,
+          "height": 36
+        },
+        "time": 12.2,
+        "rect": {
+          "left": 761.58,
+          "top": 1018,
+          "right": 850.41,
+          "bottom": 1054,
+          "width": 88.83,
+          "height": 36
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Inside",
+        "message": "<div> \"Inside\" is outside the safe area: TikTok (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 12.2,
+        "lastSeen": 12.2,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          12.2
+        ]
+      },
+      {
+        "selector": "span.s3-subtotal-val",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-3-custom.html",
+        "bbox": {
+          "x": 816.7,
+          "y": 1152,
+          "width": 117.3,
+          "height": 51
+        },
+        "time": 12.2,
+        "rect": {
+          "left": 816.7,
+          "top": 1152,
+          "right": 934,
+          "bottom": 1203,
+          "width": 117.3,
+          "height": 51
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "৳549",
+        "message": "<span> \"৳549\" is outside the safe area: TikTok (right edge), YouTube Shorts (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 12.2,
+        "lastSeen": 12.2,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          12.2
+        ]
+      },
+      {
+        "selector": "span.s4-date",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-4-track.html",
+        "bbox": {
+          "x": 736.75,
+          "y": 344,
+          "width": 195.25,
+          "height": 36
+        },
+        "time": 16.5,
+        "rect": {
+          "left": 736.75,
+          "top": 344,
+          "right": 932,
+          "bottom": 380,
+          "width": 195.25,
+          "height": 36
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Invoice ready",
+        "message": "<span> \"Invoice ready\" is outside the safe area: YouTube Shorts (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 16.5,
+        "lastSeen": 16.5,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          16.5
+        ]
+      },
+      {
+        "selector": "div.s4-pill.s4-pill-soft",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-4-track.html",
+        "bbox": {
+          "x": 569.94,
+          "y": 1013.48,
+          "width": 367.12,
+          "height": 36
+        },
+        "time": 16.5,
+        "rect": {
+          "left": 569.94,
+          "top": 1013.48,
+          "right": 937.06,
+          "bottom": 1049.48,
+          "width": 367.12,
+          "height": 36
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "Your photos stay private.",
+        "message": "<div> \"Your photos stay private.\" is outside the safe area: TikTok (right edge), YouTube Shorts (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 16.5,
+        "lastSeen": 16.5,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          16.5
+        ]
+      },
+      {
+        "selector": "#s5-wordmark",
+        "dataAttributes": {},
+        "sourceFile": "compositions/scene-5-outro.html",
+        "bbox": {
+          "x": 272.06,
+          "y": 697,
+          "width": 535.86,
+          "height": 154
+        },
+        "time": 19.4,
+        "rect": {
+          "left": 272.06,
+          "top": 697,
+          "right": 807.92,
+          "bottom": 851,
+          "width": 535.86,
+          "height": 154
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "PittyBloom",
+        "message": "<h1> \"PittyBloom\" is outside the safe area: TikTok (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 19.4,
+        "lastSeen": 19.4,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          19.4
+        ]
+      },
+      {
+        "selector": "#s5-quote",
+        "dataAttributes": {
+          "data-var-text": "brand-quote"
+        },
+        "sourceFile": "compositions/scene-5-outro.html",
+        "bbox": {
+          "x": 244.58,
+          "y": 859,
+          "width": 590.84,
+          "height": 117.5
+        },
+        "time": 19.4,
+        "rect": {
+          "left": 244.58,
+          "top": 859,
+          "right": 835.42,
+          "bottom": 976.5,
+          "width": 590.84,
+          "height": 117.5
+        },
+        "code": "outside_safe_zone",
+        "severity": "warning",
+        "text": "make every memory bloom into a keepsake",
+        "message": "<p> \"make every memory bloom into a keepsake\" is outside the safe area: TikTok (right edge).",
+        "fixHint": "Move the text inside the safe area, or mark text meant to sit there with data-layout-allow-safe-zone.",
+        "firstSeen": 19.4,
+        "lastSeen": 19.4,
+        "occurrences": 1,
+        "heldMs": 0,
+        "times": [
+          19.4
+        ]
+      }
+    ],
+    "duration": 20.5,
+    "samples": [
+      1.8,
+      7.4,
+      12.2,
+      16.5,
+      19.4
+    ],
+    "transitionSamples": [],
+    "transitionSamplesDropped": 0,
+    "tolerance": 2,
+    "totalIssueCount": 16,
+    "truncated": false,
+    "faceCheck": {
+      "ran": true,
+      "candidates": 0,
+      "faces": 0
+    }
+  },
+  "motion": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": false,
+    "samples": 0
+  },
+  "contrast": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": true,
+    "samples": [
+      1.8,
+      7.4,
+      12.2,
+      16.5,
+      19.4
+    ],
+    "checked": 66,
+    "passed": 66
+  },
+  "craft": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 0,
+    "findings": [],
+    "enabled": true,
+    "step": 0.125,
+    "samples": 164
+  },
+  "audio": {
+    "ok": true,
+    "errorCount": 0,
+    "warningCount": 0,
+    "infoCount": 9,
+    "findings": [
+      {
+        "code": "audio_source_unchecked",
+        "severity": "info",
+        "message": "Could not check the audio in assets\\music\\happy-beats-business-moves-vol-12-by-ende-dot-app.mp3 with ffprobe.",
+        "selector": "#bg-music",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0,
+        "timeRange": [
+          0,
+          20.5
+        ]
+      },
+      {
+        "code": "audio_source_unchecked",
+        "severity": "info",
+        "message": "Could not check the audio in assets\\sfx\\impact\\impactSoft_medium_001.ogg with ffprobe.",
+        "selector": "#sfx-hook-reveal",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 0.54,
+        "timeRange": [
+          0.54,
+          0.72
+        ]
+      },
+      {
+        "code": "audio_source_unchecked",
+        "severity": "info",
+        "message": "Could not check the audio in assets\\sfx\\casino\\card-slide-1.ogg with ffprobe.",
+        "selector": "#sfx-cards-slide",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 5.3,
+        "timeRange": [
+          5.3,
+          5.7
+        ]
+      },
+      {
+        "code": "audio_source_unchecked",
+        "severity": "info",
+        "message": "Could not check the audio in assets\\sfx\\ui\\click2.ogg with ffprobe.",
+        "selector": "#sfx-order-tap",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 7.62,
+        "timeRange": [
+          7.62,
+          7.68
+        ]
+      },
+      {
+        "code": "audio_source_unchecked",
+        "severity": "info",
+        "message": "Could not check the audio in assets\\sfx\\ui\\click2.ogg with ffprobe.",
+        "selector": "#sfx-size-pick",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 9.27,
+        "timeRange": [
+          9.27,
+          9.33
+        ]
+      },
+      {
+        "code": "audio_source_unchecked",
+        "severity": "info",
+        "message": "Could not check the audio in assets\\sfx\\ui\\click2.ogg with ffprobe.",
+        "selector": "#sfx-cover-front",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 10.91,
+        "timeRange": [
+          10.91,
+          10.97
+        ]
+      },
+      {
+        "code": "audio_source_unchecked",
+        "severity": "info",
+        "message": "Could not check the audio in assets\\sfx\\ui\\click2.ogg with ffprobe.",
+        "selector": "#sfx-cover-back",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 11.44,
+        "timeRange": [
+          11.44,
+          11.5
+        ]
+      },
+      {
+        "code": "audio_source_unchecked",
+        "severity": "info",
+        "message": "Could not check the audio in assets\\sfx\\impact\\impactSoft_medium_001.ogg with ffprobe.",
+        "selector": "#sfx-confirmed",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 13.15,
+        "timeRange": [
+          13.15,
+          13.33
+        ]
+      },
+      {
+        "code": "audio_source_unchecked",
+        "severity": "info",
+        "message": "Could not check the audio in assets\\sfx\\impact\\impactBell_heavy_000.ogg with ffprobe.",
+        "selector": "#sfx-outro-bell",
+        "dataAttributes": {},
+        "sourceFile": "index.html",
+        "bbox": {
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0
+        },
+        "time": 17.47,
+        "timeRange": [
+          17.47,
+          18.669999999999998
+        ]
+      }
+    ]
+  },
+  "hdr": {
+    "autoPromotion": null,
+    "inspection": "available"
+  },
+  "snapshots": {
+    "enabled": true,
+    "files": [
+      ".hyperframes\\artifacts\\snapshots\\f4ca5cf6-4692-49f4-aa23-5d296d41dffb\\frame-00-at-1.8s.png",
+      ".hyperframes\\artifacts\\snapshots\\f4ca5cf6-4692-49f4-aa23-5d296d41dffb\\frame-01-at-7.4s.png",
+      ".hyperframes\\artifacts\\snapshots\\f4ca5cf6-4692-49f4-aa23-5d296d41dffb\\frame-02-at-12.2s.png",
+      ".hyperframes\\artifacts\\snapshots\\f4ca5cf6-4692-49f4-aa23-5d296d41dffb\\frame-03-at-16.5s.png",
+      ".hyperframes\\artifacts\\snapshots\\f4ca5cf6-4692-49f4-aa23-5d296d41dffb\\frame-04-at-19.4s.png"
+    ],
+    "times": [
+      1.8,
+      7.4,
+      12.2,
+      16.5,
+      19.4
+    ],
+    "findingFiles": []
+  }
+}

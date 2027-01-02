@@ -1,8 +1,10 @@
 import { Eye, ImagePlus, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import QtyStepper from '../../../shared/ui/QtyStepper'
+import DesignThumbImage from '../../../shared/ui/DesignThumbImage'
 import { formatPrice } from '../../../shared/utils/format'
 import { parseOptions } from '../../../shared/utils/options'
+import { findFrameBorderColor } from '../../../shared/utils/frameSizeMapping'
 import { photoStore } from '../lib/photoStore'
 import { photoStripPricing, polaroidPricing, validPacks } from '../../polaroids/packs'
 
@@ -14,13 +16,14 @@ export function createAddonDetails(addon, product) {
   return {
     qty: minQuantity,
     optionId: options[0]?.id ?? '',
+    borderColorId: '',
     designId: '',
     photoKey: newKey(`magazine-addon-${addon.id}-photos`),
     referenceKey: newKey(`magazine-addon-${addon.id}-reference`),
   }
 }
 
-export default function AddonConfigurator({ addon, product, details, designs = [], onChange, error }) {
+export default function AddonConfigurator({ addon, product, details, designs = [], borderColors: frameBorderColors = [], onChange, error }) {
   const [photos, setPhotos] = useState(() => photoStore.list(details.photoKey))
   const [reference, setReference] = useState(() => photoStore.list(details.referenceKey)[0] ?? null)
   const [previewDesign, setPreviewDesign] = useState(null)
@@ -31,6 +34,7 @@ export default function AddonConfigurator({ addon, product, details, designs = [
   const isPolaroids = addon.id === 'polaroids'
   const isPhotoStrip = addon.id === 'photo-strip'
   const isFrame = addon.id === 'frame'
+  const borderColors = isFrame ? frameBorderColors : []
   const hasQuantityPricing = isPolaroids || isPhotoStrip
   const needsOnePhotoPerItem = isPolaroids
   const minimumQty = isPolaroids ? Math.max(1, Number(product?.minQuantity) || 9) : 1
@@ -76,8 +80,9 @@ export default function AddonConfigurator({ addon, product, details, designs = [
       <div className="min-w-0"><h3 className="font-semibold">{addon.name} details</h3><p className="mt-1 text-sm text-ink/60">{formatPrice(price)}{isPolaroids ? ' per Polaroid' : isPhotoStrip ? ' per strip' : selectedOption ? ` · ${selectedOption.label}` : ''}{hasQuantityPricing && pricing && <span> · Subtotal {formatPrice(pricing.total)}{pricing.saving > 0 ? ` (save ${formatPrice(pricing.saving)})` : ''}</span>}</p></div>
       <div className="flex shrink-0 items-center gap-2"><span className="text-sm font-medium">Qty</span><QtyStepper value={Math.max(Number(details.qty) || minimumQty, minimumQty)} min={minimumQty} max={999} onChange={(qty) => onChange({ qty })} /></div>
     </div>
-    {options.length > 0 && !hasQuantityPricing && <label className="mt-4 block text-sm font-medium">{addon.id === 'frame' ? 'Frame size' : 'Choose option'}<select className="mt-1 w-full rounded-lg border border-sand bg-white px-3 py-2 text-base sm:text-sm" value={selectedOption?.id ?? ''} onChange={(event) => onChange({ optionId: event.target.value, ...(isFrame ? { designId: '' } : {}) })}>{options.map((option) => <option key={option.id} value={option.id}>{option.label} · {formatPrice(option.price)}</option>)}</select></label>}
-    {productDesigns.length > 0 && <fieldset className="mt-4 min-w-0"><legend className="text-sm font-semibold">Choose a {isPhotoStrip ? 'Photo Strip' : 'frame'} design <span className="text-red-600">*</span></legend><div role="radiogroup" aria-label={`${addon.name} designs`} className="mt-2 flex min-w-0 gap-2 overflow-x-auto pb-2">{productDesigns.map((design, index) => <div key={design.id} className={`relative w-[4.5rem] shrink-0 overflow-hidden rounded-lg border-2 bg-white sm:w-20 ${details.designId === design.id ? 'border-brand shadow-sm' : 'border-sand'}`}><button type="button" role="radio" aria-checked={details.designId === design.id} aria-label={design.name || `${addon.name} design ${index + 1}`} onClick={() => onChange({ designId: design.id })} className="block w-full text-left"><img src={design.image} alt={design.name || `${addon.name} design ${index + 1}`} loading="lazy" className="aspect-square w-full object-cover" /><span className="block truncate px-1.5 py-1 text-[10px] font-medium">{design.name || `${index + 1}`}</span></button>{details.designId === design.id && <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-brand text-white">✓</span>}<button type="button" aria-label={`View ${design.name || `design ${index + 1}`} larger`} onClick={() => setPreviewDesign(design)} className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-white/90 text-ink shadow-sm hover:bg-white"><Eye size={13} /></button></div>)}</div></fieldset>}
+    {options.length > 0 && !hasQuantityPricing && <label className="mt-4 block text-sm font-medium">{addon.id === 'frame' ? 'Frame size' : 'Choose option'}<select className="mt-1 w-full rounded-lg border border-sand bg-white px-3 py-2 text-base sm:text-sm" value={selectedOption?.id ?? ''} onChange={(event) => onChange({ optionId: event.target.value, ...(isFrame ? { designId: '', borderColorId: '' } : {}) })}>{options.map((option) => <option key={option.id} value={option.id}>{option.label} · {formatPrice(option.price)}</option>)}</select></label>}
+    {isFrame && borderColors.length > 0 && <fieldset className="mt-4 min-w-0"><legend className="text-sm font-semibold">Choose border color <span className="text-red-600">*</span></legend><div role="radiogroup" aria-label={`${addon.name} border colors`} className="mt-2 flex flex-wrap gap-2">{borderColors.map((color) => { const selected = findFrameBorderColor(borderColors, details.borderColorId)?.id === color.id; return <button key={color.id} type="button" role="radio" aria-checked={selected} onClick={() => onChange({ borderColorId: color.id })} className={`inline-flex min-h-9 items-center gap-2 rounded-xl border-2 px-3 py-1.5 text-xs font-medium transition sm:text-sm ${selected ? 'border-brand bg-cream text-brand shadow-xs' : 'border-sand bg-white text-ink hover:border-brand/40'}`}><span aria-hidden="true" className="size-3.5 shrink-0 rounded-full border border-black/15" style={{ backgroundColor: color.hex }} /><span>{color.name}</span></button> })}</div></fieldset>}
+    {productDesigns.length > 0 && <fieldset className="mt-4 min-w-0"><legend className="text-sm font-semibold">Choose a {isPhotoStrip ? 'Photo Strip' : 'frame'} design <span className="text-red-600">*</span></legend><div role="radiogroup" aria-label={`${addon.name} designs`} className="mt-2 flex min-w-0 gap-2 overflow-x-auto pb-2">{productDesigns.map((design, index) => <div key={design.id} className={`relative w-[4.5rem] shrink-0 overflow-hidden rounded-lg border-2 bg-white sm:w-20 ${details.designId === design.id ? 'border-brand shadow-sm' : 'border-sand'}`}><button type="button" role="radio" aria-checked={details.designId === design.id} aria-label={design.name || `${addon.name} design ${index + 1}`} onClick={() => { const nextColors = Array.isArray(design.borderColors) ? design.borderColors : borderColors; const keepColor = isFrame && findFrameBorderColor(nextColors, details.borderColorId); onChange({ designId: design.id, ...(isFrame && !keepColor ? { borderColorId: '' } : {}) }) }} className="block w-full text-left"><DesignThumbImage src={design.image} alt={design.name || `${addon.name} design ${index + 1}`} width={80} height={80} wrapperClassName="aspect-square w-full" className="size-full object-cover" /><span className="block truncate px-1.5 py-1 text-[10px] font-medium">{design.name || `${index + 1}`}</span></button>{details.designId === design.id && <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-brand text-white">✓</span>}<button type="button" aria-label={`View ${design.name || `design ${index + 1}`} larger`} onClick={() => setPreviewDesign(design)} className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-white/90 text-ink shadow-sm hover:bg-white"><Eye size={13} /></button></div>)}</div></fieldset>}
     {hasQuantityPricing && packs.length > 0 && <div className="mt-4"><p className="text-sm font-semibold">Combo offers</p><div className="mt-2 flex flex-wrap gap-2">{packs.map((pack) => <button key={pack.id} type="button" onClick={() => onChange({ qty: Math.max(minimumQty, pack.pieces) })} className={`rounded-lg border px-3 py-2 text-xs font-medium ${pricing?.applied?.pieces === pack.pieces ? 'border-brand bg-cream' : 'border-sand bg-white'}`}>{pack.pieces} {isPhotoStrip ? 'strips' : 'pieces'} · {formatPrice(pack.price)}{pack.tag ? ` · ${pack.tag}` : ''}</button>)}</div></div>}
     <input ref={photosInput} type="file" accept="image/*,.heic,.heif" multiple className="sr-only" onChange={addPhotos} />
     <section className="mt-4 rounded-xl bg-cream/70 p-3 sm:p-4" aria-label={`${addon.name} print photos`}>

@@ -13,11 +13,12 @@ import { faqs } from '../../pages/faq/data'
 import { policies } from '../../pages/policy/data'
 import { navLinks } from '../layout/navLinks'
 import { ABOUT_LAYOUT, SITE } from '../config/site'
-import { frameSizeIdFor } from '../utils/frameSizeMapping'
+import { frameSizeIdFor, parseFrameBorderColors } from '../utils/frameSizeMapping'
 import { parseOptions } from '../utils/options'
 import { requiredAdvanceFor } from '../utils/advancePayment'
 import { appendTrackingHistory } from '../utils/steadfastTracking'
 import { MANUAL_ORDER_CATALOG_DEFAULTS } from '../../pages/manual-order/catalog'
+import { normalizeProductStock } from '../utils/productStock'
 import { extractDeliveryFromOrder, rememberSavedDelivery } from '../utils/customerAutofill'
 import { adminAuth, adminDb, auth, db, firebaseConfigured } from './firebaseClient'
 import { collection as fsCollection, deleteDoc, doc, documentId, getDoc, getDocs, onSnapshot, orderBy, query, runTransaction, setDoc, updateDoc, where } from 'firebase/firestore'
@@ -193,8 +194,8 @@ export const songBooksApi = {
     return result
   },
 }
-export const getSongBooks = async () => (await songBooksApi.list()).filter((item) => item.status !== 'Inactive')
-export const getSongBook = async (id) => (await songBooksApi.list()).find((item) => item.id === id && item.status !== 'Inactive') ?? null
+export const getSongBooks = async () => songBooksApi.list()
+export const getSongBook = async (id) => (await songBooksApi.list()).find((item) => item.id === id) ?? null
 // Filter names on the Magazines page (Couple, Birthday, Personal…). Admin → Magazine filters adds, renames or removes them.
 export const magazineCategoriesApi = collection('magazineCategories', [
   { id: 'couple', name: 'Couple', order: 10 },
@@ -677,6 +678,16 @@ export const manualOrderCatalogApi = {
 }
 export const getManualOrderCatalog = manualOrderCatalogApi.get
 
+export const productStockApi = {
+  get: async () => normalizeProductStock(await store.get('productStock', {})),
+  save: async (stock) => {
+    const clean = normalizeProductStock(stock)
+    await store.set('productStock', { products: clean, updatedAt: new Date().toISOString() })
+    return clean
+  },
+}
+export const getProductStock = productStockApi.get
+
 export const getBestSelling = bestSellingApi.list
 // Home cards take their name, image and availability from each product's own catalog section.
 export const getMoreProducts = async () => {
@@ -699,12 +710,14 @@ export const withPhotoStripPricing = (product) => {
 }
 export const getProducts = async () => {
   const [items, frames, polaroids] = await Promise.all([productsApi.list(), getFrameProducts(), getPolaroidProducts()])
-  const firstFrame = frames[0]
-  const firstPolaroid = polaroids[0]
+  const firstFrame = frames.find((item) => item.status !== 'Inactive') ?? frames[0]
+  const firstPolaroid = polaroids.find((item) => item.status !== 'Inactive') ?? polaroids[0]
+  const allFramesInactive = frames.length > 0 && frames.every((item) => item.status === 'Inactive')
+  const allPolaroidsInactive = polaroids.length > 0 && polaroids.every((item) => item.status === 'Inactive')
   return items.map((product) => product.id === 'frame' && firstFrame
-    ? { ...product, name: firstFrame.title || product.name, image: firstFrame.image || product.image }
+    ? { ...product, name: firstFrame.title || product.name, image: firstFrame.image || product.image, ...(allFramesInactive ? { status: 'Inactive' } : {}) }
     : product.id === 'polaroids' && firstPolaroid
-      ? { ...product, name: firstPolaroid.title || product.name, image: firstPolaroid.image || product.image, unitPrice: firstPolaroid.unitPrice, minQuantity: firstPolaroid.minQuantity, packs: firstPolaroid.packs ?? [] }
+      ? { ...product, name: firstPolaroid.title || product.name, image: firstPolaroid.image || product.image, unitPrice: firstPolaroid.unitPrice, minQuantity: firstPolaroid.minQuantity, packs: firstPolaroid.packs ?? [], ...(allPolaroidsInactive ? { status: 'Inactive' } : {}) }
       : product.id === 'photo-strip' ? withPhotoStripPricing(product) : product)
 }
 export const getProduct = async (id) => (await getProducts()).find((p) => p.id === id) ?? null
@@ -714,8 +727,14 @@ export const getFrameDesigns = async () => {
   const [frameProducts, frameCatalog] = await Promise.all([getFrameProducts(), getProduct('frame')])
   const frameOptions = parseOptions(frameCatalog?.options)
   for (const frame of frameProducts) {
+    const inactive = frame.status === 'Inactive'
+    const borderColors = parseFrameBorderColors(frame.borderColors)
     for (const design of Array.isArray(frame.designs) ? frame.designs : []) {
-      if (design?.id && design.image && !seen.has(design.id)) seen.set(design.id, { id: design.id, name: design.name || '', image: design.image, sizeId: frameSizeIdFor(frame, frameOptions), price: Number(frame.price) || 0 })
+      if (!design?.id || !design.image) continue
+      const existing = seen.get(design.id)
+      if (!existing || (existing.inactive && !inactive)) {
+        seen.set(design.id, { id: design.id, name: design.name || '', image: design.image, sizeId: frameSizeIdFor(frame, frameOptions), price: Number(frame.price) || 0, frameId: frame.id, borderColors, inactive })
+      }
     }
   }
   return [...seen.values()]
@@ -730,11 +749,11 @@ const legacyPolaroidCatalogItem = async () => {
     const pieces = Number(String(option.label).match(/\d+/)?.[0])
     return Number.isInteger(pieces) && pieces > 0 ? [{ id: `pack-${pieces}`, pieces, price: option.price, tag: option.tag }] : []
   })
-  return { id: 'polaroids', title: product.name || 'Polaroids', image: product.image || '', description: product.description || '', unitPrice: Number(product.unitPrice) || 8, minQuantity: Number(product.minQuantity) || 9, packs, status: product.status === 'Coming soon' ? 'Inactive' : 'Available', order: 10 }
+  return { id: 'polaroids', title: product.name || 'Polaroids', image: product.image || '', description: product.description || '', unitPrice: Number(product.unitPrice) || 8, minQuantity: Number(product.minQuantity) || 9, packs, status: product.status === 'Coming soon' || product.status === 'Inactive' ? 'Inactive' : 'Available', order: 10 }
 }
 export const getPolaroidProducts = async () => {
   const items = await polaroidProductsApi.list()
-  if (items.length) return items.filter((item) => item.status !== 'Inactive')
+  if (items.length) return items
   const legacy = await legacyPolaroidCatalogItem()
   return legacy ? [legacy] : []
 }
@@ -757,28 +776,37 @@ export const polaroidCatalogApi = {
 }
 export const getPolaroidProduct = async (id) => (await getPolaroidProducts()).find((item) => item.id === id) ?? null
 export const miniMagazinesApi = collection('miniMagazines', [], (items) => [...items].sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99)))
-export const getMiniMagazines = async () => (await miniMagazinesApi.list()).filter((item) => item.status !== 'Inactive')
+export const getMiniMagazines = async () => miniMagazinesApi.list()
 export const getMiniMagazine = async (id) => (await getMiniMagazines()).find((item) => item.id === id) ?? null
 export const giftCardsApi = collection('giftCards', [], (items) => [...items].sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99)))
-export const getGiftCards = async () => (await giftCardsApi.list()).filter((item) => item.status !== 'Inactive' && (Number(item.priceA4) > 0 || Number(item.priceA3) > 0))
-export const getGiftCard = async (id) => { const cards = await getGiftCards(); return (id && cards.find((item) => item.id === id)) || cards[0] || null }
+export const getGiftCards = async () => (await giftCardsApi.list()).filter((item) => Number(item.priceA4) > 0 || Number(item.priceA3) > 0)
+export const getGiftCard = async (id) => { const cards = await getGiftCards(); return (id && cards.find((item) => item.id === id)) || cards.find((item) => item.status !== 'Inactive') || cards[0] || null }
 export const wishCardsApi = collection('wishCards', [], (items) => [...items].sort((a, b) => Number(a.order ?? 99) - Number(b.order ?? 99)))
-export const getWishCards = async () => (await wishCardsApi.list()).filter((item) => item.status !== 'Inactive' && (Number(item.priceA4) > 0 || Number(item.priceA3) > 0))
-export const getWishCard = async (id) => { const cards = await getWishCards(); return (id && cards.find((item) => item.id === id)) || cards[0] || null }
-export const getFrameProducts = async () => (await frameProductsApi.list()).filter((item) => item.status !== 'Inactive')
+export const getWishCards = async () => (await wishCardsApi.list()).filter((item) => Number(item.priceA4) > 0 || Number(item.priceA3) > 0)
+export const getWishCard = async (id) => { const cards = await getWishCards(); return (id && cards.find((item) => item.id === id)) || cards.find((item) => item.status !== 'Inactive') || cards[0] || null }
+export const getFrameProducts = async () => frameProductsApi.list()
 export const getFrameProduct = async (id) => (await getFrameProducts()).find((item) => item.id === id) ?? null
 const mapAddonsToCatalog = async (items) => {
   const [products, frames, polaroids] = await Promise.all([productsApi.list(), getFrameProducts(), getPolaroidProducts()])
+  const activeFrame = frames.find((item) => item.status !== 'Inactive') ?? frames[0]
+  const activePolaroid = polaroids.find((item) => item.status !== 'Inactive') ?? polaroids[0]
+  const allFramesInactive = frames.length > 0 && frames.every((item) => item.status === 'Inactive')
+  const allPolaroidsInactive = polaroids.length > 0 && polaroids.every((item) => item.status === 'Inactive')
   return items.map((addon) => {
-    const product = addon.id === 'frame' ? frames[0] : addon.id === 'polaroids' ? polaroids[0] : products.find((item) => item.id === addon.id)
+    const product = addon.id === 'frame' ? activeFrame : addon.id === 'polaroids' ? activePolaroid : products.find((item) => item.id === addon.id)
     const catalogAvailable = addon.id === 'photo-strip'
       ? Boolean(product?.designs?.some((design) => design?.id && design.image))
       : addon.id === 'sticker' ? Boolean(product) : true
-    return { ...addon, ...(product ? { name: product.title || product.name || addon.name, image: product.image || addon.image, options: product.options, unitPrice: product.unitPrice, packs: product.packs } : {}), catalogAvailable }
+    const catalogInactive = addon.id === 'frame'
+      ? allFramesInactive
+      : addon.id === 'polaroids'
+        ? allPolaroidsInactive
+        : Boolean(product?.status === 'Inactive')
+    return { ...addon, ...(product ? { name: product.title || product.name || addon.name, image: product.image || addon.image, options: product.options, unitPrice: product.unitPrice, packs: product.packs } : {}), catalogAvailable, catalogInactive }
   }).filter((addon) => addon.catalogAvailable)
 }
 export const getAddonCatalog = async () => mapAddonsToCatalog(await addonsApi.list())
-export const getActiveAddons = async () => (await getAddonCatalog()).filter((a) => a.status !== 'Inactive')
+export const getActiveAddons = async () => getAddonCatalog()
 export const getFaqs = faqsApi.list
 export const getPolicies = policiesApi.list
 export const getNavLinks = navLinksApi.list

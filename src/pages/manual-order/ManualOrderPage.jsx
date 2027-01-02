@@ -1,13 +1,22 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Eye, Film, Frame, Gift, ImagePlus, Loader2, Music2, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { AlertTriangle, ArrowLeft, ArrowRight, Ban, BookOpen, CalendarDays, Check, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Eye, Film, Frame, Gift, ImagePlus, Loader2, Music2, Plus, Sparkles, Trash2 } from 'lucide-react'
 import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
+import SmartImage from '../../shared/ui/SmartImage'
+import DesignThumbImage from '../../shared/ui/DesignThumbImage'
+import { OrderFormSkeleton } from '../../shared/ui/Skeletons'
+import { StockOutBadge, StockOutBanner } from '../../shared/ui/StockOutNotice'
+import { catalogThumbUrl } from '../../shared/utils/imageUrl'
 import useAsync from '../../shared/hooks/useAsync'
-import { getActiveAddons, getFrameDesigns, getGiftCards, getWishCards, getManualOrderCatalog, getMiniMagazines, getOrderSettings, getPolaroidProducts, getProducts, getSizes, getSongBooks, ordersApi } from '../../shared/services/contentService'
+import useProductStock from '../../shared/hooks/useProductStock'
+import useSoftKeyboardOpen from '../../shared/hooks/useSoftKeyboardOpen'
+import { areAllItemsInactive, isItemInactive, stockKeyForManualCardId } from '../../shared/utils/productStock'
+import { getActiveAddons, getFrameDesigns, getFrameProducts, getGiftCards, getWishCards, getManualOrderCatalog, getMiniMagazines, getOrderSettings, getPolaroidProducts, getProducts, getSizes, getSongBooks, ordersApi } from '../../shared/services/contentService'
 import { auth } from '../../shared/services/firebaseClient'
 import { lookupDeliveryByPhone, normalizePhoneKey, rememberSavedDelivery } from '../../shared/utils/customerAutofill'
 import { parseOptions } from '../../shared/utils/options'
+import { borderColorsForFrameSize, findFrameBorderColor } from '../../shared/utils/frameSizeMapping'
 import { formatPrice } from '../../shared/utils/format'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
 import OrderConfirmationNotes from '../../shared/ui/OrderConfirmationNotes'
@@ -15,6 +24,8 @@ import AdvancePaymentChoiceCard from '../../shared/ui/AdvancePaymentChoiceCard'
 import { hasMagazineItem } from '../../shared/utils/orderCategory'
 import { requiredAdvanceFor } from '../../shared/utils/advancePayment'
 import { photoVault } from './photoVault'
+import { draftHasPhotoRefs, guestOrderDraft, hasGuestOrderProgress, rehydrateDraftPhotos } from './guestOrderDraft'
+import useOrderBackGuard from './useOrderBackGuard'
 import { deliveryFee, detectOrderImageType, dhakaToday, expeditedSurcharge, minimumDeliveryDate, orderImageType, validBangladeshPhone, validUpload, validWhatsAppPhone } from '../../shared/utils/manualOrderRules'
 import { inputClass } from '../../admin/classes'
 import { MANUAL_ORDER_CATALOG_DEFAULTS, mergeManualOrderCatalog, miniPhotoLimits } from './catalog'
@@ -41,11 +52,12 @@ const newId = () => {
   if (cryptoApi?.getRandomValues) return Array.from(cryptoApi.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, '0')).join('')
   return `${Date.now()}${Math.random().toString(16).slice(2)}`
 }
-const makeFrameConfiguration = () => ({ key: newId(), quantity: 1, designId: '', photos: [], notes: '' })
+const makeFrameConfiguration = () => ({ key: newId(), quantity: 1, designId: '', borderColorId: '', photos: [], notes: '' })
 const makePhotoStripConfiguration = () => ({ key: newId(), quantity: 1, designId: '', photos: [], notes: '' })
 const newGiftCard = (gift) => ({ key: newId(), type: 'gift-card', productId: gift?.id || '', sizeId: availableSizes(gift)[0]?.id || '', from: '', letter: '', notes: '' })
 const newWishCard = (gift) => ({ key: newId(), type: 'wish-card', productId: gift?.id || '', sizeId: availableSizes(gift)[0]?.id || '', notes: '', photos: [] })
 const makeItem = (type) => ({ key: newId(), type, quantity: 1, optionId: '', designId: '', sizeId: '', category: 'Birthday', custom: {}, notes: '', photos: [], reference: null, configurations: type === 'frame' ? [makeFrameConfiguration()] : undefined, frontId: '', backId: '', songName: '', lyrics: '' })
+const STEP_LABELS = ['Choose products', 'Product details', 'Delivery details', 'Your information', 'Review order']
 const field = (label, value, onChange, { type = 'text', required = false, placeholder = '', error = '', className = '' } = {}) => (
   <label className={`block ${className}`}>
     <span className="mb-1.5 block text-sm font-medium text-ink">{label}{required && <span className="text-brand"> *</span>}</span>
@@ -54,6 +66,13 @@ const field = (label, value, onChange, { type = 'text', required = false, placeh
       required={required}
       value={value ?? ''}
       placeholder={placeholder}
+      enterKeyHint={type === 'date' ? undefined : 'done'}
+      onKeyDown={type === 'date' ? undefined : (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          event.currentTarget.blur()
+        }
+      }}
       onChange={(event) => onChange(event.target.value)}
       className={type === 'date' ? `${inputClass} block min-h-[44px] min-w-0 appearance-none` : inputClass}
     />
@@ -258,18 +277,18 @@ function ItemHeader({ title, onRemove, removable = true }) {
 
 function priceLabel(value) { return Number.isFinite(value) && value > 0 ? formatPrice(value) : 'Price not set' }
 
-const MagazineHeroCard = memo(function MagazineHeroCard({ title, active, startingPrice, image, formatSummary, onQuickStart, onToggle }) {
-  return <section aria-label="Featured product: Magazine" className={`relative overflow-hidden rounded-2xl border p-3.5 transition-all duration-150 sm:rounded-3xl sm:p-5 ${active ? 'border-brand bg-gradient-to-br from-[#FFFDFD] via-[#FBF4F6] to-[#F5E6EA] shadow-[0_10px_26px_rgba(81,46,48,0.12)] ring-1 ring-brand/15' : 'border-brand/25 bg-gradient-to-br from-white via-cream to-[#F6EAEE] shadow-[0_8px_22px_rgba(81,46,48,0.06)]'}`}>
+const MagazineHeroCard = memo(function MagazineHeroCard({ title, active, stockOut = false, stockNote = '', startingPrice, image, formatSummary, onQuickStart, onToggle }) {
+  return <section aria-label="Featured product: Magazine" className={`relative overflow-hidden rounded-2xl border p-3.5 transition-all duration-150 sm:rounded-3xl sm:p-5 ${stockOut ? 'border-red-200 bg-gradient-to-br from-white via-[#FFF9F9] to-red-50/40' : active ? 'border-brand bg-gradient-to-br from-[#FFFDFD] via-[#FBF4F6] to-[#F5E6EA] shadow-[0_10px_26px_rgba(81,46,48,0.12)] ring-1 ring-brand/15' : 'border-brand/25 bg-gradient-to-br from-white via-cream to-[#F6EAEE] shadow-[0_8px_22px_rgba(81,46,48,0.06)]'}`}>
     <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3 sm:grid-cols-[176px_minmax(0,1fr)] sm:gap-x-5 sm:gap-y-2.5">
       <div className="relative size-24 overflow-hidden rounded-xl border border-brand/10 bg-cream sm:row-span-2 sm:h-32 sm:w-44 sm:rounded-2xl">
         {image ? (
-          <img src={image} alt={title} decoding="async" className="size-full object-cover" />
+          <SmartImage src={image} alt={title} loading="eager" className={`size-full object-cover ${stockOut ? 'opacity-70 grayscale-[45%]' : ''}`} />
         ) : (
           <div className="grid size-full place-items-center bg-gradient-to-br from-[#FAF0F3] to-[#EBD6DC] text-brand">
             <BookOpen size={26} strokeWidth={1.7} />
           </div>
         )}
-        {active && (
+        {!stockOut && active && (
           <span className="absolute right-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-emerald-600 text-white shadow-sm sm:size-6">
             <Check size={12} strokeWidth={2.6} />
           </span>
@@ -277,56 +296,88 @@ const MagazineHeroCard = memo(function MagazineHeroCard({ title, active, startin
       </div>
 
       <div className="min-w-0">
-        <span className="inline-flex items-center gap-1 rounded-full bg-brand px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white">
-          <Sparkles size={10} /> Main product
-        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-full bg-brand px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-white">
+            <Sparkles size={10} /> Main product
+          </span>
+          {stockOut && <StockOutBadge compact />}
+        </div>
         <h2 className="mt-1.5 font-serif text-xl leading-tight text-brand sm:text-3xl">{title}</h2>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink/65 sm:text-sm">
-          <span>From <strong className="text-brand">{Number.isFinite(startingPrice) ? priceLabel(startingPrice) : 'Price not set'}</strong></span>
-          {formatSummary && <span className="text-ink/40">·</span>}
-          {formatSummary && <span>{formatSummary}</span>}
-        </p>
+        {stockOut ? (
+          <p className="mt-1 text-xs font-medium text-red-700 sm:text-sm">{stockNote || 'Currently out of stock.'}</p>
+        ) : (
+          <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-ink/65 sm:text-sm">
+            <span>From <strong className="text-brand">{Number.isFinite(startingPrice) ? priceLabel(startingPrice) : 'Price not set'}</strong></span>
+            {formatSummary && <span className="text-ink/40">·</span>}
+            {formatSummary && <span>{formatSummary}</span>}
+          </p>
+        )}
       </div>
 
       <div className="col-span-2 flex items-center gap-2 sm:col-span-1">
-        <button
-          type="button"
-          onClick={onQuickStart}
-          className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark active:scale-[0.99] sm:flex-none sm:px-5"
-        >
-          <span>{active ? 'Customize Magazine' : 'Order Magazine'}</span>
-          <ArrowRight size={16} />
-        </button>
-        <button
-          type="button"
-          data-product-id="magazines"
-          aria-pressed={active}
-          aria-label={active ? `${title} selected — tap to remove` : `${title} — select with other gifts`}
-          onClick={onToggle}
-          className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-xl border px-3.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${active ? 'border-brand bg-white text-brand' : 'border-brand/25 bg-white/90 text-brand hover:border-brand hover:bg-white'}`}
-        >
-          {active ? <Check size={14} /> : <Plus size={14} />}
-          <span>{active ? 'Added' : 'Add'}</span>
-        </button>
+        {stockOut ? (
+          <button
+            type="button"
+            disabled
+            className="inline-flex min-h-11 flex-1 cursor-not-allowed items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-4 text-sm font-semibold text-red-700 opacity-85 sm:flex-none sm:px-5"
+          >
+            <Ban size={15} />
+            <span>Currently Stock Out</span>
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={onQuickStart}
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-brand px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-brand-dark active:scale-[0.99] sm:flex-none sm:px-5"
+            >
+              <span>{active ? 'Customize Magazine' : 'Order Magazine'}</span>
+              <ArrowRight size={16} />
+            </button>
+            <button
+              type="button"
+              data-product-id="magazines"
+              aria-pressed={active}
+              aria-label={active ? `${title} selected — tap to remove` : `${title} — select with other gifts`}
+              onClick={onToggle}
+              className={`inline-flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-xl border px-3.5 text-xs font-semibold transition sm:px-4 sm:text-sm ${active ? 'border-brand bg-white text-brand' : 'border-brand/25 bg-white/90 text-brand hover:border-brand hover:bg-white'}`}
+            >
+              {active ? <Check size={14} /> : <Plus size={14} />}
+              <span>{active ? 'Added' : 'Add'}</span>
+            </button>
+          </>
+        )}
       </div>
     </div>
   </section>
 })
 
-const ProductChoiceCard = memo(function ProductChoiceCard({ id, title, description, Icon, tint, active, startingPrice, image }) {
-  return <button data-product-id={id} type="button" aria-pressed={active} className={`group relative flex h-auto w-full flex-col items-stretch self-start overflow-hidden rounded-2xl border text-left ${active ? 'border-brand bg-[#FFFAF8] ring-1 ring-brand/15' : 'border-sand bg-white sm:hover:border-brand/35'} transition-[border-color,background-color,box-shadow] duration-150 sm:hover:-translate-y-0.5 sm:hover:shadow-md`}>
+const ProductChoiceCard = memo(function ProductChoiceCard({ id, title, description, Icon, tint, active, stockOut = false, startingPrice, image }) {
+  return <button data-product-id={id} type="button" disabled={stockOut} aria-disabled={stockOut} aria-pressed={!stockOut && active} className={`group relative flex h-auto w-full flex-col items-stretch self-start overflow-hidden rounded-2xl border text-left ${stockOut ? 'cursor-not-allowed border-red-200/80 bg-white/80 opacity-80' : active ? 'border-brand bg-[#FFFAF8] ring-1 ring-brand/15' : 'border-sand bg-white sm:hover:border-brand/35'} transition-[border-color,background-color,box-shadow] duration-150 ${stockOut ? '' : 'sm:hover:-translate-y-0.5 sm:hover:shadow-md'}`}>
     <span className="relative block h-24 w-full shrink-0 overflow-hidden bg-cream sm:h-36">
-      {image ? <img src={image} alt="" loading="lazy" decoding="async" fetchpriority="low" className="size-full object-cover sm:transition-transform sm:duration-300 sm:group-hover:scale-[1.03]" /> : <span className={`grid h-full place-items-center ${tint} text-brand`}><Icon size={26} strokeWidth={1.7} /></span>}
-      <span className={`absolute right-2 top-2 grid size-6 place-items-center rounded-full shadow-sm sm:right-2.5 sm:top-2.5 sm:size-7 ${active ? 'bg-brand text-white' : 'border border-sand/80 bg-white/95 text-transparent'}`}><Check size={12} /></span>
+      {image ? <SmartImage src={catalogThumbUrl(image)} alt="" loading="eager" className={`size-full object-cover ${stockOut ? 'opacity-65 grayscale-[50%]' : 'sm:transition-transform sm:duration-300 sm:group-hover:scale-[1.03]'}`} /> : <span className={`grid h-full place-items-center ${tint} text-brand ${stockOut ? 'opacity-65 grayscale' : ''}`}><Icon size={26} strokeWidth={1.7} /></span>}
+      {stockOut ? (
+        <StockOutBadge compact className="absolute left-2 top-2" />
+      ) : (
+        <span className={`absolute right-2 top-2 grid size-6 place-items-center rounded-full shadow-sm sm:right-2.5 sm:top-2.5 sm:size-7 ${active ? 'bg-brand text-white' : 'border border-sand/80 bg-white/95 text-transparent'}`}><Check size={12} /></span>
+      )}
     </span>
     <span className="block min-w-0 p-2.5 sm:p-3.5"><span className="block line-clamp-1 text-xs font-semibold leading-5 sm:text-sm">{title}</span>
       {description && <span className="mt-1 block min-h-8 line-clamp-2 text-[10px] leading-4 text-ink/55 sm:text-xs">{description}</span>}
-      <span className="mt-0.5 block text-[11px] leading-4 text-ink/55 sm:text-xs">From <strong className="text-xs text-brand sm:text-sm">{Number.isFinite(startingPrice) ? priceLabel(startingPrice) : 'Price not set'}</strong></span>
+      {stockOut ? (
+        <span className="mt-0.5 block text-[11px] font-semibold leading-4 text-red-700 sm:text-xs">Stock Out</span>
+      ) : (
+        <span className="mt-0.5 block text-[11px] leading-4 text-ink/55 sm:text-xs">From <strong className="text-xs text-brand sm:text-sm">{Number.isFinite(startingPrice) ? priceLabel(startingPrice) : 'Price not set'}</strong></span>
+      )}
     </span>
   </button>
 })
 
 export default function ManualOrderPage() {
+  const navigate = useNavigate()
+  const initialDraftRef = useRef(undefined)
+  if (initialDraftRef.current === undefined) initialDraftRef.current = guestOrderDraft.load()
+  const savedDraft = initialDraftRef.current
   const productsData = useAsync(getProducts)
   const addonsData = useAsync(getActiveAddons)
   const polaroidCatalogData = useAsync(getPolaroidProducts)
@@ -338,28 +389,40 @@ export default function ManualOrderPage() {
   const settingsData = useAsync(getOrderSettings)
   const manualCatalogData = useAsync(getManualOrderCatalog)
   const designsData = useAsync(getFrameDesigns)
+  const frameProductsData = useAsync(getFrameProducts)
+  const { loading: stockLoading, isStockOut, noteFor } = useProductStock()
   const signedInUid = auth?.currentUser?.uid || ''
   const ownOrdersData = useAsync(() => (signedInUid && ordersApi?.mine ? ordersApi.mine(signedInUid).catch(() => []) : Promise.resolve([])), [signedInUid])
   const ownOrders = ownOrdersData.data ?? []
   const frameDesigns = designsData.data ?? []
+  const frameProductsList = frameProductsData.data ?? []
   const [previewDesign, setPreviewDesign] = useState(null)
-  const [selected, setSelected] = useState({})
-  const [polaroid, setPolaroid] = useState({ productId: '', quantity: 9, photos: [], reference: null })
-  const [photoStrips, setPhotoStrips] = useState([])
-  const [frames, setFrames] = useState([])
-  const [expandedFrameKey, setExpandedFrameKey] = useState('')
-  const [miniBooks, setMiniBooks] = useState([])
-  const [magazines, setMagazines] = useState([])
-  const [songBooks, setSongBooks] = useState([])
-  const [giftCards, setGiftCards] = useState([])
-  const [wishCards, setWishCards] = useState([])
-  const [catalogAddons, setCatalogAddons] = useState([])
-  const [delivery, setDelivery] = useState({ recipient: '', phone: '', address: '', city: '', area: '', date: '' })
-  const [customer, setCustomer] = useState({ name: '', instagram: '', whatsapp: '' })
+  const [selected, setSelected] = useState(() => savedDraft?.selected ?? {})
+  const [polaroid, setPolaroid] = useState(() => ({
+    productId: savedDraft?.polaroid?.productId || '',
+    quantity: savedDraft?.polaroid?.quantity ?? 9,
+    notes: savedDraft?.polaroid?.notes || '',
+    photos: [],
+    reference: null,
+  }))
+  const [photoStrips, setPhotoStrips] = useState(() => Array.isArray(savedDraft?.photoStrips) ? savedDraft.photoStrips.map((item) => ({ ...item, photos: [] })) : [])
+  const [frames, setFrames] = useState(() => Array.isArray(savedDraft?.frames) ? savedDraft.frames.map((group) => ({ ...group, configurations: Array.isArray(group.configurations) ? group.configurations.map((cfg) => ({ ...cfg, photos: [] })) : [] })) : [])
+  const [expandedFrameKey, setExpandedFrameKey] = useState(() => savedDraft?.expandedFrameKey || '')
+  const [miniBooks, setMiniBooks] = useState(() => Array.isArray(savedDraft?.miniBooks) ? savedDraft.miniBooks.map((item) => ({ ...item, photos: [] })) : [])
+  const [magazines, setMagazines] = useState(() => Array.isArray(savedDraft?.magazines) ? savedDraft.magazines.map((item) => ({ ...item, photos: [] })) : [])
+  const [songBooks, setSongBooks] = useState(() => Array.isArray(savedDraft?.songBooks) ? savedDraft.songBooks.map((item) => ({ ...item, photos: [] })) : [])
+  const [giftCards, setGiftCards] = useState(() => Array.isArray(savedDraft?.giftCards) ? savedDraft.giftCards : [])
+  const [wishCards, setWishCards] = useState(() => Array.isArray(savedDraft?.wishCards) ? savedDraft.wishCards.map((item) => ({ ...item, photos: [] })) : [])
+  const [catalogAddons, setCatalogAddons] = useState(() => Array.isArray(savedDraft?.catalogAddons) ? savedDraft.catalogAddons.map((item) => ({ ...item, photos: [] })) : [])
+  const [delivery, setDelivery] = useState(() => ({ recipient: '', phone: '', address: '', city: '', area: '', date: '', ...(savedDraft?.delivery ?? {}) }))
+  const [customer, setCustomer] = useState(() => ({ name: '', instagram: '', whatsapp: '', ...(savedDraft?.customer ?? {}) }))
   const lastAutofilledPhoneRef = useRef('')
-  const [step, setStep] = useState(0)
-  const [expandedProduct, setExpandedProduct] = useState(null)
+  const [step, setStep] = useState(() => Math.min(4, Math.max(0, Number(savedDraft?.step) || 0)))
+  const [expandedProduct, setExpandedProduct] = useState(() => savedDraft?.expandedProduct ?? null)
   const [magazineSizePreviewOpen, setMagazineSizePreviewOpen] = useState(false)
+  const [leaveConfirm, setLeaveConfirm] = useState(null)
+  const [backNotice, setBackNotice] = useState('')
+  const backNoticeTimerRef = useRef(null)
   const [errors, setErrors] = useState({})
   const [submitError, setSubmitError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -369,24 +432,164 @@ export default function ManualOrderPage() {
   const [searchParams] = useSearchParams()
   const requestKey = useRef(newId())
   const uploaded = useRef(new Map())
-  const autoStartedProductRef = useRef(false)
-  useEffect(() => { photoVault.clear() }, [])
+  const autoStartedProductRef = useRef(Boolean(savedDraft))
+  const draftHydratedRef = useRef(!draftHasPhotoRefs(savedDraft))
+  const inlineActionsRef = useRef(null)
+  const [inlineActionsVisible, setInlineActionsVisible] = useState(false)
+  const keyboardOpen = useSoftKeyboardOpen(step)
 
   useEffect(() => {
-    if (!submitting) return undefined
-    const warnBeforeLeave = (event) => { event.preventDefault(); event.returnValue = '' }
-    window.addEventListener('beforeunload', warnBeforeLeave)
-    return () => window.removeEventListener('beforeunload', warnBeforeLeave)
-  }, [submitting])
+    let alive = true
+    if (!savedDraft) {
+      photoVault.clear()
+      return undefined
+    }
+    if (!draftHasPhotoRefs(savedDraft)) return undefined
+    rehydrateDraftPhotos(savedDraft, photoVault)
+      .then((restored) => {
+        if (!alive || !restored) return
+        const mergeMedia = (currentList, restoredList) => {
+          const byKey = new Map(restoredList.map((entry) => [entry.key, entry]))
+          return currentList.map((item) => {
+            const match = byKey.get(item.key)
+            if (!match || item.photos?.length) return item
+            const photos = match.photos || []
+            return {
+              ...item,
+              photos,
+              ...(match.reference && !item.reference ? { reference: match.reference } : {}),
+              ...(typeof item.frontId === 'string' ? { frontId: photos.some((p) => p.id === item.frontId) ? item.frontId : '' } : {}),
+              ...(typeof item.backId === 'string' ? { backId: photos.some((p) => p.id === item.backId) ? item.backId : '' } : {}),
+            }
+          })
+        }
+        setPolaroid((current) => ({
+          ...current,
+          photos: current.photos?.length ? current.photos : (restored.polaroid?.photos || []),
+          reference: current.reference || restored.polaroid?.reference || null,
+        }))
+        setPhotoStrips((current) => mergeMedia(current, restored.photoStrips))
+        setFrames((current) => {
+          const groupMap = new Map(restored.frames.map((group) => [group.key, group.configurations || []]))
+          return current.map((group) => {
+            const restoredConfigs = groupMap.get(group.key)
+            return restoredConfigs ? { ...group, configurations: mergeMedia(group.configurations || [], restoredConfigs) } : group
+          })
+        })
+        setMiniBooks((current) => mergeMedia(current, restored.miniBooks))
+        setMagazines((current) => mergeMedia(current, restored.magazines))
+        setSongBooks((current) => mergeMedia(current, restored.songBooks))
+        setWishCards((current) => mergeMedia(current, restored.wishCards))
+        setCatalogAddons((current) => mergeMedia(current, restored.catalogAddons))
+      })
+      .finally(() => {
+        draftHydratedRef.current = true
+      })
+    return () => { alive = false }
+  }, [])
+
+  useEffect(() => () => clearTimeout(backNoticeTimerRef.current), [])
+
+  const hasProgress = hasGuestOrderProgress({ step, selected, delivery, customer, polaroid })
+  useEffect(() => {
+    if (success) {
+      guestOrderDraft.clear()
+      return
+    }
+    if (!draftHydratedRef.current) return
+    if (!hasProgress) {
+      guestOrderDraft.clear()
+      return
+    }
+    guestOrderDraft.save({
+      step,
+      expandedProduct,
+      expandedFrameKey,
+      selected,
+      polaroid,
+      photoStrips,
+      frames,
+      miniBooks,
+      magazines,
+      songBooks,
+      giftCards,
+      wishCards,
+      catalogAddons,
+      delivery,
+      customer,
+    })
+  }, [hasProgress, success, step, expandedProduct, expandedFrameKey, selected, polaroid, photoStrips, frames, miniBooks, magazines, songBooks, giftCards, wishCards, catalogAddons, delivery, customer])
+
+  const dismissActiveInput = () => {
+    if (typeof document !== 'undefined' && document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur()
+    }
+  }
+
+  const { leave: leaveOrderForm } = useOrderBackGuard({
+    enabled: hasProgress && !success,
+    locked: submitting,
+    onStepBack: () => {
+      if (leaveConfirm) return true
+      if (previewDesign) { setPreviewDesign(null); return true }
+      if (magazineSizePreviewOpen) { setMagazineSizePreviewOpen(false); return true }
+      if (step > 0) {
+        dismissActiveInput()
+        const nextStep = Math.max(0, step - 1)
+        setErrors({})
+        setStep(nextStep)
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+        setBackNotice(`Moved back to ${STEP_LABELS[nextStep]} — your details are saved.`)
+        clearTimeout(backNoticeTimerRef.current)
+        backNoticeTimerRef.current = setTimeout(() => setBackNotice(''), 3200)
+        return true
+      }
+      return false
+    },
+    onRequestLeave: () => {
+      dismissActiveInput()
+      setLeaveConfirm({ mode: 'back' })
+    },
+    onExitToHome: () => navigate('/', { replace: true }),
+  })
+
+  useEffect(() => {
+    if (!leaveConfirm) return undefined
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setLeaveConfirm(null)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [leaveConfirm])
+
+  const handleHomeClick = (event) => {
+    if (!hasProgress || success || submitting) return
+    event.preventDefault()
+    dismissActiveInput()
+    setLeaveConfirm({ mode: 'home' })
+  }
+
+  const handleConfirmLeave = () => {
+    const mode = leaveConfirm?.mode || 'back'
+    setLeaveConfirm(null)
+    guestOrderDraft.clear()
+    photoVault.clear()
+    leaveOrderForm(mode)
+  }
 
   const productCatalog = productsData.data ?? []
   const polaroidProducts = polaroidCatalogData.data ?? []
-  const polaroidProduct = polaroidProducts.find((product) => product.id === polaroid.productId) ?? polaroidProducts[0] ?? productCatalog.find((product) => product.id === 'polaroids')
+  const activePolaroidProduct = polaroidProducts.find((product) => !isItemInactive(product)) ?? polaroidProducts[0]
+  const polaroidProduct = polaroidProducts.find((product) => product.id === polaroid.productId) ?? activePolaroidProduct ?? productCatalog.find((product) => product.id === 'polaroids')
   const photoStripProduct = productCatalog.find((product) => product.id === 'photo-strip')
   const miniProducts = miniCatalogData.data ?? []
   const songProducts = songCatalogData.data ?? []
   const giftProducts = giftCatalogData.data ?? []
   const wishProducts = wishCatalogData.data ?? []
+  const firstActiveMini = miniProducts.find((row) => !isItemInactive(row)) ?? miniProducts[0]
+  const firstActiveSong = songProducts.find((row) => !isItemInactive(row)) ?? songProducts[0]
+  const firstActiveGift = giftProducts.find((row) => !isItemInactive(row)) ?? giftProducts[0]
+  const firstActiveWish = wishProducts.find((row) => !isItemInactive(row)) ?? wishProducts[0]
   const polaroidUnitPrice = Number(polaroidProduct?.unitPrice) || 0
   const polaroidMinimum = Math.max(1, Number(polaroidProduct?.minQuantity) || 9)
   const photoStripPrice = Number(photoStripProduct?.unitPrice) || 0
@@ -397,35 +600,67 @@ export default function ManualOrderPage() {
   useEffect(() => { setPolaroid((current) => Number(current.quantity) < polaroidMinimum ? { ...current, quantity: polaroidMinimum } : current) }, [polaroidMinimum, polaroidProduct?.id])
   const frameProduct = productCatalog.find((product) => product.id === 'frame')
   const frameOptions = useMemo(() => parseOptions(frameProduct?.options), [frameProduct?.options])
+  const borderColorsForFrameConfig = (optionId, designId = '') => {
+    const selectedDesign = designId && designId !== 'custom'
+      ? frameDesigns.find((design) => design.id === designId && design.sizeId === optionId)
+      : null
+    return borderColorsForFrameSize(frameProductsList, optionId, frameOptions, {
+      frameId: selectedDesign?.frameId || '',
+      frameDesigns,
+    })
+  }
   const designsBySize = useMemo(() => frameDesigns.reduce((groups, design) => {
     if (design?.sizeId && design?.image) (groups[design.sizeId] ??= []).push(design)
     return groups
   }, {}), [frameDesigns])
+  const inactiveFrameSizeIds = useMemo(() => {
+    const set = new Set()
+    for (const [sizeId, list] of Object.entries(designsBySize)) {
+      if (list.length > 0 && list.every((design) => design.inactive)) set.add(sizeId)
+    }
+    return set
+  }, [designsBySize])
+  const allFramesInactive = (frameDesigns.length > 0 && frameDesigns.every((design) => design.inactive)) || isItemInactive(frameProduct)
   const sizes = sizesData.data ?? []
   const manualCatalog = mergeManualOrderCatalog(manualCatalogData.data ?? MANUAL_ORDER_CATALOG_DEFAULTS)
   const manualCards = PRODUCT_META.map((meta) => {
     const card = { ...manualCatalog[meta.id], ...meta }
     if (meta.id === 'polaroids') {
-      card.enabled = Boolean(manualCatalog.polaroids.enabled && polaroidProduct && polaroidProduct.status !== 'Coming soon' && polaroidProduct.status !== 'Inactive' && polaroidUnitPrice > 0)
+      card.enabled = Boolean(manualCatalog.polaroids.enabled && polaroidProduct && polaroidProduct.status !== 'Coming soon' && polaroidUnitPrice > 0)
       if (polaroidProduct) Object.assign(card, { title: polaroidProduct.name || card.title, description: polaroidProduct.description || card.description, image: polaroidProduct.image || '', imageUpdatedAt: 0 })
     }
-    if (meta.id === 'miniMagazines') { card.enabled = Boolean(manualCatalog.miniMagazines.enabled && miniProducts.length); if (miniProducts[0]) Object.assign(card, { title: miniProducts[0].title || card.title, description: miniProducts[0].description || card.description, image: miniProducts[0].image || '', imageUpdatedAt: 0 }) }
-    if (meta.id === 'songBooks') { card.enabled = Boolean(manualCatalog.songBooks.enabled && songProducts.length); card.title = manualCatalog.songBooks.title || 'Song Book'; card.description = ''; if (songProducts[0]) Object.assign(card, { image: songProducts[0].image || '', imageUpdatedAt: 0 }) }
-    if (meta.id === 'giftCards') { card.enabled = Boolean(manualCatalog.giftCards.enabled && giftProducts.length); card.title = manualCatalog.giftCards.title || 'Gift Card'; if (giftProducts[0]) Object.assign(card, { description: giftProducts[0].description || card.description, image: giftProducts[0].image || '', imageUpdatedAt: 0 }) }
-    if (meta.id === 'wishCards') { card.enabled = Boolean(manualCatalog.wishCards.enabled && wishProducts.length); card.title = manualCatalog.wishCards.title || 'Wish Card'; if (wishProducts[0]) Object.assign(card, { description: wishProducts[0].description || card.description, image: wishProducts[0].image || '', imageUpdatedAt: 0 }) }
+    if (meta.id === 'miniMagazines') { card.enabled = Boolean(manualCatalog.miniMagazines.enabled && miniProducts.length); if (firstActiveMini) Object.assign(card, { title: firstActiveMini.title || card.title, description: firstActiveMini.description || card.description, image: firstActiveMini.image || '', imageUpdatedAt: 0 }) }
+    if (meta.id === 'songBooks') { card.enabled = Boolean(manualCatalog.songBooks.enabled && songProducts.length); card.title = manualCatalog.songBooks.title || 'Song Book'; card.description = ''; if (firstActiveSong) Object.assign(card, { image: firstActiveSong.image || '', imageUpdatedAt: 0 }) }
+    if (meta.id === 'giftCards') { card.enabled = Boolean(manualCatalog.giftCards.enabled && giftProducts.length); card.title = manualCatalog.giftCards.title || 'Gift Card'; if (firstActiveGift) Object.assign(card, { description: firstActiveGift.description || card.description, image: firstActiveGift.image || '', imageUpdatedAt: 0 }) }
+    if (meta.id === 'wishCards') { card.enabled = Boolean(manualCatalog.wishCards.enabled && wishProducts.length); card.title = manualCatalog.wishCards.title || 'Wish Card'; if (firstActiveWish) Object.assign(card, { description: firstActiveWish.description || card.description, image: firstActiveWish.image || '', imageUpdatedAt: 0 }) }
     if (meta.id === 'photoStrip') {
-      card.enabled = Boolean(photoStripProduct && manualCatalog.photoStrip.enabled && photoStripProduct.status === 'Available' && photoStripDesigns.length > 0 && photoStripPrice > 0)
+      card.enabled = Boolean(photoStripProduct && manualCatalog.photoStrip.enabled && photoStripProduct.status !== 'Coming soon' && photoStripDesigns.length > 0 && photoStripPrice > 0)
       if (photoStripProduct) Object.assign(card, { title: photoStripProduct.name || card.title, description: photoStripProduct.description || card.description, image: photoStripProduct.image || '', imageUpdatedAt: 0 })
     }
     return card
   }).filter((card) => card.enabled).sort((a, b) => Number(a.order) - Number(b.order))
-  const miniProductFor = (item) => miniProducts.find((row) => row.id === item?.productId) ?? miniProducts[0]
+  const miniProductFor = (item) => miniProducts.find((row) => row.id === item?.productId) ?? firstActiveMini
   const miniLimitsFor = (item) => miniPhotoLimits(miniProductFor(item) ?? manualCatalog.miniMagazines)
-  const songProductFor = (item) => songProducts.find((row) => row.id === item?.productId) ?? songProducts[0]
-  const extraAddonCatalog = (addonsData.data ?? []).filter((addon) => !['frame', 'polaroids', 'photo-strip'].includes(addon.id)).map((addon) => ({ ...addon, product: productCatalog.find((product) => product.id === addon.id) })).filter((addon) => addon.status !== 'Inactive' && addon.product && addon.product.status !== 'Coming soon' && addon.product.status !== 'Inactive')
+  const songProductFor = (item) => songProducts.find((row) => row.id === item?.productId) ?? firstActiveSong
+  const extraAddonCatalog = (addonsData.data ?? []).filter((addon) => !['frame', 'polaroids', 'photo-strip'].includes(addon.id)).map((addon) => ({ ...addon, product: productCatalog.find((product) => product.id === addon.id) })).filter((addon) => addon.product && addon.product.status !== 'Coming soon')
   const a4Sizes = sizes.filter((size) => size.format === 'A4' && size.price > 0 && size.pages >= 4 && size.pages <= 40 && size.pages % 4 === 0).sort((a, b) => a.pages - b.pages)
   const a5Sizes = sizes.filter((size) => size.format === 'A5' && [4, 8].includes(size.pages) && size.price > 0).sort((a, b) => a.pages - b.pages)
   const magazineOptions = [...a4Sizes, ...a5Sizes]
+  const isCatalogInactiveSelection = (selectionId) => {
+    if (selectionId === 'frames') return allFramesInactive
+    if (selectionId === 'polaroids') return areAllItemsInactive(polaroidProducts) || (!polaroidProducts.length && isItemInactive(polaroidProduct))
+    if (selectionId === 'miniMagazines') return areAllItemsInactive(miniProducts)
+    if (selectionId === 'songBooks') return areAllItemsInactive(songProducts)
+    if (selectionId === 'giftCards') return areAllItemsInactive(giftProducts)
+    if (selectionId === 'wishCards') return areAllItemsInactive(wishProducts)
+    if (selectionId === 'photoStrip') return isItemInactive(photoStripProduct)
+    if (String(selectionId).startsWith('addon-')) {
+      const addon = extraAddonCatalog.find((row) => `addon-${row.id}` === selectionId)
+      return Boolean(addon && (isItemInactive(addon) || isItemInactive(addon.product) || addon.catalogInactive))
+    }
+    return false
+  }
+  const isSelectionStockOut = (selectionId) => isStockOut(stockKeyForManualCardId(selectionId)) || isCatalogInactiveSelection(selectionId)
   const magazineCard = manualCards.find((card) => card.id === 'magazines') || null
   const hasMagazineCard = Boolean(magazineCard)
   const allStep0Cards = [
@@ -434,17 +669,18 @@ export default function ManualOrderPage() {
   ]
   const otherStep0Cards = magazineCard ? allStep0Cards.filter((card) => card.id !== 'magazines') : allStep0Cards
   const selectedStep0Cards = allStep0Cards.filter((card) => selected[card.selectionId])
+  const selectedStockOutCards = selectedStep0Cards.filter((card) => isSelectionStockOut(card.selectionId))
   const magazineFormatSummary = [a4Sizes.length && 'A4', a5Sizes.length && 'A5'].filter(Boolean).join(' & ')
-  const loading = productsData.loading || addonsData.loading || polaroidCatalogData.loading || miniCatalogData.loading || songCatalogData.loading || giftCatalogData.loading || wishCatalogData.loading || sizesData.loading || settingsData.loading || manualCatalogData.loading || designsData.loading
-  const loadError = productsData.error || addonsData.error || polaroidCatalogData.error || miniCatalogData.error || songCatalogData.error || giftCatalogData.error || wishCatalogData.error || sizesData.error || settingsData.error || manualCatalogData.error || designsData.error
+  const loading = productsData.loading || addonsData.loading || polaroidCatalogData.loading || miniCatalogData.loading || songCatalogData.loading || giftCatalogData.loading || wishCatalogData.loading || sizesData.loading || settingsData.loading || manualCatalogData.loading || designsData.loading || frameProductsData.loading || stockLoading
+  const loadError = productsData.error || addonsData.error || polaroidCatalogData.error || miniCatalogData.error || songCatalogData.error || giftCatalogData.error || wishCatalogData.error || sizesData.error || settingsData.error || manualCatalogData.error || designsData.error || frameProductsData.error
   const items = [
     ...(selected.polaroids ? [{ key: 'polaroids', type: 'polaroids', qty: Number(polaroid.quantity) || 0, price: polaroidUnitPrice, lineTotal: pricedPolaroids.total, photos: polaroid.photos, reference: polaroid.reference }] : []),
     ...(selected.frames ? frames.flatMap((group) => (group.configurations ?? []).map((configuration) => { const basePrice = frameOptions.find((option) => option.id === group.optionId)?.price || 0; const designPrice = frameDesigns.find((design) => design.id === configuration.designId)?.price; const quantity = Number(configuration.quantity) || 1; const price = designPrice > 0 ? designPrice : basePrice; return { ...configuration, type: 'frame', optionId: group.optionId, qty: 1, quantity, price, lineTotal: price * quantity } })) : []),
-    ...(selected.miniMagazines ? miniBooks.map((item) => { const product = miniProducts.find((row) => row.id === item.productId) ?? miniProducts[0]; return { ...item, type: 'mini-magazine', price: Number(product?.price) || 0, product } }) : []),
+    ...(selected.miniMagazines ? miniBooks.map((item) => { const product = miniProducts.find((row) => row.id === item.productId) ?? firstActiveMini; return { ...item, type: 'mini-magazine', price: Number(product?.price) || 0, product } }) : []),
     ...(selected.magazines ? magazines.map((item) => ({ ...item, type: 'magazine', price: (magazineOptions.find((option) => option.id === item.sizeId)?.price || 0) + (item.wrapping ? 30 : 0) })) : []),
-    ...(selected.songBooks ? songBooks.map((item) => { const book = songProducts.find((row) => row.id === item.productId) ?? songProducts[0]; return { ...item, type: 'song-book', price: Number(book?.price12) || 0, product: book } }) : []),
-    ...(selected.giftCards ? giftCards.map((item) => { const gift = giftProducts.find((row) => row.id === item.productId) ?? giftProducts[0]; return { ...item, type: 'gift-card', qty: 1, quantity: 1, price: giftCardPrice(gift, item.sizeId), product: gift } }) : []),
-    ...(selected.wishCards ? wishCards.map((item) => { const gift = wishProducts.find((row) => row.id === item.productId) ?? wishProducts[0]; return { ...item, type: 'wish-card', qty: 1, quantity: 1, price: giftCardPrice(gift, item.sizeId), product: gift } }) : []),
+    ...(selected.songBooks ? songBooks.map((item) => { const book = songProducts.find((row) => row.id === item.productId) ?? firstActiveSong; return { ...item, type: 'song-book', price: Number(book?.price12) || 0, product: book } }) : []),
+    ...(selected.giftCards ? giftCards.map((item) => { const gift = giftProducts.find((row) => row.id === item.productId) ?? firstActiveGift; return { ...item, type: 'gift-card', qty: 1, quantity: 1, price: giftCardPrice(gift, item.sizeId), product: gift } }) : []),
+    ...(selected.wishCards ? wishCards.map((item) => { const gift = wishProducts.find((row) => row.id === item.productId) ?? firstActiveWish; return { ...item, type: 'wish-card', qty: 1, quantity: 1, price: giftCardPrice(gift, item.sizeId), product: gift } }) : []),
     // One line per Photo Strip setup; the combined offer price is shared out by quantity so the lines add up to the total.
     ...(selected.photoStrip ? (() => { let allocated = 0; return photoStrips.map((item, index) => { const quantity = Number(item.quantity) || 1; const lineTotal = index === photoStrips.length - 1 ? pricedPhotoStrip.total - allocated : Math.floor(pricedPhotoStrip.total * quantity / (photoStripQuantity || 1)); allocated += lineTotal; return { ...item, type: 'photo-strip', qty: 1, quantity, price: lineTotal, lineTotal, design: item.designId === 'custom' ? { id: 'custom', name: 'My own design' } : photoStripDesigns.find((design) => design.id === item.designId) } }) })() : []),
     ...catalogAddons
@@ -479,6 +715,7 @@ export default function ManualOrderPage() {
   }
   const toggleProduct = (id) => {
     const enabling = !selected[id]
+    if (enabling && isSelectionStockOut(id)) return
     setErrors((current) => {
       if (!current.products) return current
       const { products: _products, ...remaining } = current
@@ -502,6 +739,7 @@ export default function ManualOrderPage() {
     setSelected((current) => ({ ...current, [id]: !current[id] }))
   }
   const startMagazineOrder = () => {
+    if (isSelectionStockOut('magazines')) return
     setErrors((current) => {
       if (!current.products) return current
       const { products: _products, ...remaining } = current
@@ -513,11 +751,38 @@ export default function ManualOrderPage() {
     setStep(1)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
+  const clearStockOutSelections = () => {
+    if (!selectedStockOutCards.length) return
+    setSelected((current) => {
+      const next = { ...current }
+      selectedStockOutCards.forEach((card) => { next[card.selectionId] = false })
+      return next
+    })
+    setErrors((current) => {
+      const { products: _products, ...rest } = current
+      return rest
+    })
+    if (selectedStep0Cards.length === selectedStockOutCards.length && step > 0) setStep(0)
+  }
+  useEffect(() => {
+    if (step !== 0 || stockLoading || !selectedStockOutCards.length) return
+    setSelected((current) => {
+      const next = { ...current }
+      let changed = false
+      selectedStockOutCards.forEach((card) => {
+        if (next[card.selectionId]) {
+          next[card.selectionId] = false
+          changed = true
+        }
+      })
+      return changed ? next : current
+    })
+  }, [step, stockLoading, selectedStockOutCards.length])
   useEffect(() => {
     if (loading || loadError || autoStartedProductRef.current) return
     const requested = (searchParams.get('product') || '').trim().toLowerCase()
     if (!requested) return
-    if ((requested === 'magazine' || requested === 'magazines') && hasMagazineCard) {
+    if ((requested === 'magazine' || requested === 'magazines') && hasMagazineCard && !isSelectionStockOut('magazines')) {
       autoStartedProductRef.current = true
       setSelected((current) => (current.magazines ? current : { ...current, magazines: true }))
       setMagazines((current) => (current.length ? current : [makeItem('magazine')]))
@@ -558,9 +823,13 @@ export default function ManualOrderPage() {
   const cardImageUrl = (card) => MEDIA_API && card.imageUpdatedAt ? `${MEDIA_API}/manual-order-cards/${encodeURIComponent(card.id)}?v=${card.imageUpdatedAt}` : ''
   const canAddItems = (id, count) => count < Number(manualCatalog[id]?.maxItems || 20)
 
-  const productSelectionErrors = () => items.length ? {} : { products: 'Choose at least one product to continue.' }
+  const productSelectionErrors = () => {
+    if (selectedStockOutCards.length) return { products: `${selectedStockOutCards.map((card) => card.title).join(', ')} is currently out of stock. Remove it to continue.` }
+    return items.length ? {} : { products: 'Choose at least one product to continue.' }
+  }
   const productErrors = () => {
     const next = {}
+    if (selectedStockOutCards.length) next.products = `${selectedStockOutCards.map((card) => card.title).join(', ')} is currently out of stock. Remove it to continue.`
     if (!items.length) next.products = 'Choose at least one product to continue.'
     if (selected.frames && !frames.length) next.framesEmpty = 'Add at least one frame or unselect Frames.'
     if (selected.miniMagazines && !miniBooks.length) next.miniEmpty = 'Add at least one Mini Magazine or unselect it.'
@@ -590,9 +859,14 @@ export default function ManualOrderPage() {
     selected.frames && frames.flatMap((group) => group.configurations.map((configuration) => ({ group, configuration }))).forEach(({ group, configuration }, index) => {
       const key = configuration.key
       if (!frameOptions.some((option) => option.id === group.optionId)) next[`frame-${key}-option`] = `Choose an available size for Frame #${index + 1}.`
+      else if (inactiveFrameSizeIds.has(group.optionId)) next[`frame-${key}-option`] = `This frame size is currently out of stock. Choose another size.`
       if (!Number.isInteger(Number(configuration.quantity)) || Number(configuration.quantity) < 1 || Number(configuration.quantity) > Number(manualCatalog.frames.maxQuantity || 20)) next[`frame-${key}-quantity`] = `Choose a quantity from 1 to ${Number(manualCatalog.frames.maxQuantity || 20)}.`
-      const available = frameDesigns.filter((design) => design.sizeId === group.optionId)
-      if (configuration.designId !== 'custom' && !available.some((design) => design.id === configuration.designId)) next[`frame-${key}-design`] = available.length ? `Choose a design for Frame #${index + 1}.` : `No designs are currently available for this size.`
+      const available = frameDesigns.filter((design) => design.sizeId === group.optionId && !design.inactive)
+      const pickedDesign = frameDesigns.find((design) => design.id === configuration.designId)
+      if (pickedDesign?.inactive) next[`frame-${key}-design`] = `This frame design is currently out of stock. Choose another design.`
+      else if (configuration.designId !== 'custom' && !available.some((design) => design.id === configuration.designId)) next[`frame-${key}-design`] = available.length ? `Choose a design for Frame #${index + 1}.` : `No designs are currently available for this size.`
+      const itemBorderColors = borderColorsForFrameConfig(group.optionId, configuration.designId)
+      if (itemBorderColors.length > 0 && !findFrameBorderColor(itemBorderColors, configuration.borderColorId)) next[`frame-${key}-borderColor`] = `Choose a border color for Frame #${index + 1}.`
       if (!configuration.photos.length) next[`frame-${key}-photos`] = `Add at least one print photo for Frame #${index + 1}.`
     })
     if (selected.frames) {
@@ -602,7 +876,8 @@ export default function ManualOrderPage() {
     }
     selected.miniMagazines && miniBooks.forEach((item, index) => {
       const limits = miniLimitsFor(item)
-      if (!miniProductFor(item)) next[`mini-${item.key}-product`] = 'Choose an available Mini Magazine.'
+      const mini = miniProductFor(item)
+      if (!mini || isItemInactive(mini)) next[`mini-${item.key}-product`] = 'This Mini Magazine is currently out of stock.'
       if (item.photos.length < limits.min || (limits.max && item.photos.length > limits.max)) next[`mini-${item.key}-photos`] = `Mini Magazine #${index + 1} needs ${limits.max ? (limits.max === limits.min ? `${limits.min}` : `${limits.min}–${limits.max}`) : `at least ${limits.min}`} photos.`
       if (!item.photos.some((photo) => photo.id === item.frontId)) next[`mini-${item.key}-front`] = 'Choose a front cover photo.'
       if (!item.photos.some((photo) => photo.id === item.backId)) next[`mini-${item.key}-back`] = 'Choose a back cover photo.'
@@ -616,7 +891,8 @@ export default function ManualOrderPage() {
       if (!item.photos.some((photo) => photo.id === item.backId)) next[`mag-${item.key}-back`] = 'Choose a back cover photo.'
     })
     selected.songBooks && songBooks.forEach((item, index) => {
-      if (!songProductFor(item)) next[`song-${item.key}-product`] = 'Choose an available Song Book.'
+      const song = songProductFor(item)
+      if (!song || isItemInactive(song)) next[`song-${item.key}-product`] = 'This Song Book is currently out of stock.'
       if (!item.songName.trim()) next[`song-${item.key}-name`] = `Add the song name for Song Book #${index + 1}.`
       if (!item.lyrics.trim()) next[`song-${item.key}-lyrics`] = `Add the lyrics for Song Book #${index + 1}.`
       if (item.photos.length < 2) next[`song-${item.key}-photos`] = 'Add at least two photos to choose both covers.'
@@ -624,16 +900,16 @@ export default function ManualOrderPage() {
       if (!item.photos.some((photo) => photo.id === item.backId)) next[`song-${item.key}-back`] = 'Choose a back cover photo.'
     })
     selected.giftCards && giftCards.forEach((item, index) => {
-      const gift = giftProducts.find((row) => row.id === item.productId) ?? giftProducts[0]
+      const gift = giftProducts.find((row) => row.id === item.productId) ?? firstActiveGift
       const size = sizeById(item.sizeId)
-      if (!gift || !size || !giftCardPrice(gift, size.id)) next[`gift-${item.key}-size`] = 'Choose a card size.'
+      if (!gift || isItemInactive(gift) || !size || !giftCardPrice(gift, size.id)) next[`gift-${item.key}-size`] = gift && isItemInactive(gift) ? 'This Gift Card is currently out of stock.' : 'Choose a card size.'
       if (!item.letter.trim()) next[`gift-${item.key}-letter`] = `Write the letter for Gift Card #${index + 1}.`
       else if (size && item.letter.length > size.letterLimit) next[`gift-${item.key}-letter`] = `Letter is too long for ${size.label} (max ${size.letterLimit} characters).`
     })
     selected.wishCards && wishCards.forEach((item, index) => {
-      const wish = wishProducts.find((row) => row.id === item.productId) ?? wishProducts[0]
+      const wish = wishProducts.find((row) => row.id === item.productId) ?? firstActiveWish
       const size = sizeById(item.sizeId)
-      if (!wish || !size || !giftCardPrice(wish, size.id)) next[`wish-${item.key}-size`] = 'Choose a Wish Card size.'
+      if (!wish || isItemInactive(wish) || !size || !giftCardPrice(wish, size.id)) next[`wish-${item.key}-size`] = wish && isItemInactive(wish) ? 'This Wish Card is currently out of stock.' : 'Choose a Wish Card size.'
       if (item.photos.length !== 1) next[`wish-${item.key}-photo`] = `Upload one picture for Wish Card #${index + 1}.`
     })
     if (selected.giftCards && giftCards.length > Number(manualCatalog.giftCards.maxItems || 20)) next.giftEmpty = `You can add up to ${manualCatalog.giftCards.maxItems} Gift Cards to one order.`
@@ -665,6 +941,8 @@ export default function ManualOrderPage() {
     return next
   }
   const advance = () => {
+    dismissActiveInput()
+    setBackNotice('')
     const next = step === 0 ? productSelectionErrors() : step === 1 ? productErrors() : step === 2 ? deliveryErrors() : customerErrors()
     setErrors(next)
     if (Object.keys(next).length) {
@@ -690,7 +968,7 @@ export default function ManualOrderPage() {
     setStep((current) => Math.min(4, current + 1))
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
-  const goBack = () => { setErrors({}); setStep((current) => Math.max(0, current - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }) }
+  const goBack = () => { dismissActiveInput(); setBackNotice(''); setErrors({}); setStep((current) => Math.max(0, current - 1)); window.scrollTo({ top: 0, behavior: 'smooth' }) }
 
   // One upload with a timeout and automatic retries, so a single slow or dropped request never freezes the whole order.
   const uploadPhoto = async (photo) => {
@@ -829,7 +1107,7 @@ export default function ManualOrderPage() {
         body: JSON.stringify({
           submissionKey: requestKey.current,
           items: preparedItems.map((item) => ({
-            type: item.type, key: item.key, groupKey: item.groupKey || '', productId: item.productId || '', quantity: Number(item.quantity ?? item.qty ?? 1), optionId: item.optionId || '', designId: item.designId || '', sizeId: item.sizeId || '',
+            type: item.type, key: item.key, groupKey: item.groupKey || '', productId: item.productId || '', quantity: Number(item.quantity ?? item.qty ?? 1), optionId: item.optionId || '', designId: item.designId || '', borderColorId: item.borderColorId || '', sizeId: item.sizeId || '',
             category: item.category || '', custom: item.custom || {}, notes: item.notes || '', wrapping: item.type === 'magazine' && item.wrapping === true, songName: item.songName || '', lyrics: item.lyrics || '', pages: item.pages === 16 ? 16 : 12,
             photos: item.files, referenceFile: item.referenceFile, frontId: item.frontId || '', backId: item.backId || '',
             ...(item.type === 'gift-card' ? { from: item.from || '', letter: item.letter || '' } : {}),
@@ -851,6 +1129,7 @@ export default function ManualOrderPage() {
         area: delivery.area,
       })
       setSuccess(result.order)
+      guestOrderDraft.clear()
       photoVault.clear()
       window.scrollTo({ top: 0, behavior: 'smooth' })
     } catch (error) {
@@ -858,8 +1137,21 @@ export default function ManualOrderPage() {
     } finally { submittingRef.current = false; setSubmitting(false); setProgress('') }
   }
 
-  if (loading) return <Container className="py-24 text-center text-ink/60">Loading your order options…</Container>
-  if (loadError) return <Container className="py-24 text-center"><p>We could not load product options.</p><button type="button" onClick={() => [productsData.reload(), addonsData.reload(), polaroidCatalogData.reload(), miniCatalogData.reload(), songCatalogData.reload(), giftCatalogData.reload(), wishCatalogData.reload(), sizesData.reload(), settingsData.reload(), manualCatalogData.reload(), designsData.reload()]} className="mt-3 text-brand underline">Try again</button></Container>
+  useEffect(() => {
+    setInlineActionsVisible(false)
+    if (loading || loadError || success) return undefined
+    const node = inlineActionsRef.current
+    if (!node || typeof window === 'undefined' || !('IntersectionObserver' in window)) return undefined
+    const observer = new IntersectionObserver(
+      ([entry]) => setInlineActionsVisible(Boolean(entry?.isIntersecting)),
+      { threshold: 0.15 }
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [step, loading, loadError, success])
+
+  if (loading) return <OrderFormSkeleton />
+  if (loadError) return <Container className="py-24 text-center"><p>We could not load product options.</p><button type="button" onClick={() => [productsData.reload(), addonsData.reload(), polaroidCatalogData.reload(), miniCatalogData.reload(), songCatalogData.reload(), giftCatalogData.reload(), wishCatalogData.reload(), sizesData.reload(), settingsData.reload(), manualCatalogData.reload(), designsData.reload(), frameProductsData.reload()]} className="mt-3 text-brand underline">Try again</button></Container>
 
   if (success) {
     const needsAdvance = hasMagazineItem(success)
@@ -889,11 +1181,41 @@ export default function ManualOrderPage() {
 
   const updateList = (setter, key, fieldName, value) => setItemList(setter, key, fieldName, value)
   const galleryErrors = (prefix, item) => ({ photos: errors[`${prefix}-${item.key}-photos`], front: errors[`${prefix}-${item.key}-front`], back: errors[`${prefix}-${item.key}-back`] })
-  const updateFrameConfiguration = (groupKey, configurationKey, fieldName, value) => setFrames((groups) => groups.map((group) => group.key !== groupKey ? group : { ...group, configurations: group.configurations.map((configuration) => configuration.key === configurationKey ? { ...configuration, [fieldName]: value } : configuration) }))
+  const updateFrameConfiguration = (groupKey, configurationKey, fieldName, value) => {
+    if (fieldName === 'borderColorId' || fieldName === 'designId') {
+      setErrors((current) => {
+        const key = `frame-${configurationKey}-borderColor`
+        if (!current[key]) return current
+        const { [key]: _removed, ...rest } = current
+        return rest
+      })
+    }
+    setFrames((groups) => groups.map((group) => group.key !== groupKey ? group : {
+      ...group,
+      configurations: group.configurations.map((configuration) => {
+        if (configuration.key !== configurationKey) return configuration
+        const next = { ...configuration, [fieldName]: value }
+        if (fieldName === 'designId') {
+          const allowedColors = borderColorsForFrameConfig(group.optionId, value)
+          if (!findFrameBorderColor(allowedColors, next.borderColorId)) next.borderColorId = ''
+        }
+        return next
+      }),
+    }))
+  }
   const updateFrameSize = (groupKey, optionId) => setFrames((groups) => groups.map((group) => {
     if (group.key !== groupKey) return group
-    const validDesignIds = new Set(frameDesigns.filter((design) => design.sizeId === optionId).map((design) => design.id))
-    return { ...group, optionId, configurations: group.configurations.map((configuration) => validDesignIds.has(configuration.designId) || configuration.designId === 'custom' ? configuration : { ...configuration, designId: '' }) }
+    const validDesignIds = new Set(frameDesigns.filter((design) => design.sizeId === optionId && !design.inactive).map((design) => design.id))
+    return {
+      ...group,
+      optionId,
+      configurations: group.configurations.map((configuration) => {
+        const nextDesignId = validDesignIds.has(configuration.designId) || (configuration.designId === 'custom' && !inactiveFrameSizeIds.has(optionId)) ? configuration.designId : ''
+        const allowedColors = borderColorsForFrameConfig(optionId, nextDesignId)
+        const nextBorderColorId = findFrameBorderColor(allowedColors, configuration.borderColorId) ? configuration.borderColorId : ''
+        return { ...configuration, designId: nextDesignId, borderColorId: nextBorderColorId }
+      }),
+    }
   }))
   const removeFrameConfiguration = (groupKey, configurationKey) => {
     const nextExpanded = frames.flatMap((group) => group.configurations).find((configuration) => configuration.key !== configurationKey)?.key || ''
@@ -910,23 +1232,44 @@ export default function ManualOrderPage() {
     setExpandedFrameKey(group.configurations[0].key)
   }
 
+  const showMobileStickyBar = !keyboardOpen && !inlineActionsVisible
+
   return <>
     {previewDesign && <div role="dialog" aria-modal="true" aria-label={previewDesign.name || 'Frame design'} className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4" onClick={() => setPreviewDesign(null)}><figure className="w-full max-w-lg" onClick={(event) => event.stopPropagation()}><img src={previewDesign.image} alt={previewDesign.name || 'Frame design'} className="max-h-[80vh] w-full rounded-2xl bg-white object-contain" />{previewDesign.name && <figcaption className="mt-2 text-center text-sm font-medium text-white">{previewDesign.name}</figcaption>}<button type="button" onClick={() => setPreviewDesign(null)} className="mt-3 block w-full rounded-xl bg-white py-2.5 text-sm font-semibold">Close</button></figure></div>}
-  <Container className="pb-28 pt-3 sm:pb-16 sm:pt-8">
+  <Container className={`${showMobileStickyBar ? 'pb-28' : 'pb-12'} pt-3 sm:pb-16 sm:pt-8`}>
     <div className="mx-auto max-w-6xl">
       <div className="mb-3.5 text-center sm:mb-6">
-        <Link to="/" className="mb-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-brand/80 transition hover:bg-cream hover:text-brand"><ArrowLeft size={14} /> Home</Link>
+        <Link to="/" onClick={handleHomeClick} className="mb-1 inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-brand/80 transition hover:bg-cream hover:text-brand"><ArrowLeft size={14} /> Home</Link>
         <h1 className="font-serif text-2xl sm:text-4xl">Order Form</h1>
       </div>
         <div className="mb-4 grid grid-cols-5 gap-1 rounded-xl border border-sand bg-white p-1 sm:mb-7 sm:gap-2 sm:rounded-2xl sm:p-2">
-        {['Choose products', 'Product details', 'Delivery details', 'Your information', 'Review order'].map((label, index) => <button key={label} type="button" aria-current={step === index ? 'step' : undefined} disabled={index > step} onClick={() => { if (index < step) { setErrors({}); setStep(index); window.scrollTo({ top: 0, behavior: 'smooth' }) } }} className={`flex flex-col items-center justify-center gap-1 rounded-lg px-0.5 py-1.5 text-center text-[10px] font-semibold sm:flex-row sm:gap-2 sm:rounded-xl sm:px-2 sm:py-3 sm:text-sm ${step === index ? 'bg-brand text-white' : step > index ? 'bg-[#F2EDE4] text-brand hover:bg-[#E9E0D3]' : 'cursor-not-allowed text-ink/45'}`}><span className="grid size-5 shrink-0 place-items-center rounded-full border border-current text-[9px] sm:size-6 sm:text-[10px]">{step > index ? <Check size={12} /> : index + 1}</span><span className="sm:hidden">{['Products', 'Details', 'Delivery', 'Your info', 'Review'][index]}</span><span className="hidden sm:inline">{label}</span></button>)}
+        {STEP_LABELS.map((label, index) => <button key={label} type="button" aria-current={step === index ? 'step' : undefined} disabled={index > step} onClick={() => { if (index < step) { dismissActiveInput(); setBackNotice(''); setErrors({}); setStep(index); window.scrollTo({ top: 0, behavior: 'smooth' }) } }} className={`flex flex-col items-center justify-center gap-1 rounded-lg px-0.5 py-1.5 text-center text-[10px] font-semibold sm:flex-row sm:gap-2 sm:rounded-xl sm:px-2 sm:py-3 sm:text-sm ${step === index ? 'bg-brand text-white' : step > index ? 'bg-[#F2EDE4] text-brand hover:bg-[#E9E0D3]' : 'cursor-not-allowed text-ink/45'}`}><span className="grid size-5 shrink-0 place-items-center rounded-full border border-current text-[9px] sm:size-6 sm:text-[10px]">{step > index ? <Check size={12} /> : index + 1}</span><span className="sm:hidden">{['Products', 'Details', 'Delivery', 'Your info', 'Review'][index]}</span><span className="hidden sm:inline">{label}</span></button>)}
       </div>
+      {backNotice && (
+        <div role="status" aria-live="polite" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-brand/20 bg-cream px-3.5 py-2.5 text-xs font-medium text-brand sm:text-sm">
+          <span>{backNotice}</span>
+          <button type="button" onClick={() => setBackNotice('')} className="shrink-0 text-xs font-semibold text-brand/70 hover:text-brand">Dismiss</button>
+        </div>
+      )}
+      {step > 0 && selectedStockOutCards.length > 0 && (
+        <div className="mb-4 space-y-2">
+          <StockOutBanner
+            title="Out-of-stock product in your selection"
+            note={`${selectedStockOutCards.map((card) => card.title).join(', ')} is currently Stock Out and cannot be ordered.`}
+          />
+          <button type="button" onClick={clearStockOutSelections} className="inline-flex min-h-10 items-center rounded-xl border border-red-200 bg-white px-4 text-xs font-semibold text-red-700 hover:bg-red-50">
+            Remove out-of-stock product{selectedStockOutCards.length > 1 ? 's' : ''}
+          </button>
+        </div>
+      )}
 
       {step === 0 && <div className="space-y-4 sm:space-y-6">
         {magazineCard && (
           <MagazineHeroCard
             title={magazineCard.title}
             active={Boolean(selected.magazines)}
+            stockOut={isSelectionStockOut('magazines')}
+            stockNote={noteFor('magazines')}
             startingPrice={cardStartingPrice('magazines')}
             image={magazineCard.image || cardImageUrl(magazineCard)}
             formatSummary={magazineFormatSummary}
@@ -945,7 +1288,7 @@ export default function ManualOrderPage() {
             </div>
             <div className="grid grid-cols-2 items-start gap-2.5 sm:grid-cols-3 sm:gap-3.5 lg:grid-cols-4" onClick={(event) => {
               const card = event.target.closest('[data-product-id]')
-              if (card) toggleProduct(card.dataset.productId)
+              if (card && !card.disabled) toggleProduct(card.dataset.productId)
             }}>
               {otherStep0Cards.map(({ id, selectionId, title, icon: Icon, tint, ...card }) => (
                 <ProductChoiceCard
@@ -956,6 +1299,7 @@ export default function ManualOrderPage() {
                   Icon={Icon}
                   tint={tint}
                   active={Boolean(selected[selectionId])}
+                  stockOut={isSelectionStockOut(selectionId)}
                   startingPrice={cardStartingPrice(selectionId)}
                   image={card.image || cardImageUrl({ id, ...card })}
                 />
@@ -967,7 +1311,7 @@ export default function ManualOrderPage() {
 
         {!otherStep0Cards.length && errors.products && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{errors.products}</p>}
 
-        <div className="hidden items-center justify-between gap-4 rounded-2xl border border-sand bg-white px-5 py-3.5 shadow-sm sm:flex">
+        <div ref={inlineActionsRef} className="flex flex-col gap-3 rounded-2xl border border-sand bg-white px-4 py-3.5 shadow-sm sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5">
           <div className="min-w-0">
             {selectedStep0Cards.length > 0 ? (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -981,14 +1325,14 @@ export default function ManualOrderPage() {
               <span className="text-xs text-ink/55">Select one or more items</span>
             )}
           </div>
-          <Button onClick={advance} className="min-h-11 shrink-0 gap-2 px-6">Continue to product details <ArrowRight size={17} /></Button>
+          <Button onClick={advance} className="min-h-11 w-full shrink-0 justify-center gap-2 px-6 sm:w-auto">Continue to product details <ArrowRight size={17} /></Button>
         </div>
       </div>}
 
       {step === 1 && <div className="space-y-7">
         {selected.polaroids && <ProductSectionCard id="polaroids" title={polaroidProduct?.title || polaroidProduct?.name || manualCatalog.polaroids.title} subtitle={`Classic photo prints · ${formatPrice(polaroidUnitPrice)} each · minimum ${polaroidMinimum}`} expanded={expandedProduct === 'polaroids'} onToggle={() => setExpandedProduct((current) => current === 'polaroids' ? null : 'polaroids')}>
           {polaroidProducts.length > 1 && <label className="mb-4 block text-sm font-medium">Polaroid product<select value={polaroidProduct?.id || ''} onChange={(event) => setPolaroid((current) => ({ ...current, productId: event.target.value, quantity: Math.max(1, Number(polaroidProducts.find((product) => product.id === event.target.value)?.minQuantity) || 1), photos: [], reference: null }))} className={`${inputClass} mt-1`}>{polaroidProducts.map((product) => <option key={product.id} value={product.id}>{product.title || product.name} · {formatPrice(product.unitPrice)} each</option>)}</select></label>}
-          {polaroidProduct?.image && <div className="mb-5 flex w-fit items-center gap-3 rounded-xl border border-sand bg-[#FFFEFC] p-2.5"><img src={polaroidProduct.image} alt={`${polaroidProduct.title || polaroidProduct.name} cover design`} loading="lazy" className="h-20 w-16 rounded-lg object-cover" /><div><p className="text-[11px] font-medium uppercase tracking-wide text-ink/45">Selected Polaroid design</p><p className="mt-1 text-sm font-semibold">{polaroidProduct.title || polaroidProduct.name}</p></div></div>}
+          {polaroidProduct?.image && <div className="mb-5 flex w-fit items-center gap-3 rounded-xl border border-sand bg-[#FFFEFC] p-2.5"><DesignThumbImage src={polaroidProduct.image} alt={`${polaroidProduct.title || polaroidProduct.name} cover design`} width={64} height={80} wrapperClassName="h-20 w-16 rounded-lg" className="size-full object-cover" /><div><p className="text-[11px] font-medium uppercase tracking-wide text-ink/45">Selected Polaroid design</p><p className="mt-1 text-sm font-semibold">{polaroidProduct.title || polaroidProduct.name}</p></div></div>}
           <div className="grid gap-5 sm:grid-cols-[1fr_2fr] sm:items-end">
             {field('How many Polaroids?', polaroid.quantity, (value) => setPolaroid((current) => ({ ...current, quantity: value, photos: Number(value) > 0 ? current.photos.slice(0, Number(value)) : current.photos })), { type: 'number', required: true, error: errors.polaroidQuantity })}
             <div className="rounded-xl bg-cream px-4 py-3 text-sm">{formatPrice(pricedPolaroids.total)} <span className="text-ink/55">· {Number(polaroid.quantity) || 0} prints{pricedPolaroids.saving ? ` · offer saves ${formatPrice(pricedPolaroids.saving)}` : ` × ${formatPrice(polaroidUnitPrice)}`}</span></div>
@@ -1006,7 +1350,7 @@ export default function ManualOrderPage() {
             <div className="mb-4 flex items-center justify-between gap-3"><h3 className="font-semibold">Photo Strip #{stripIndex + 1}</h3>{photoStrips.length > 1 && <button type="button" onClick={() => setPhotoStrips((current) => current.filter((row) => row.key !== item.key))} className="text-xs font-medium text-red-700 hover:underline">Remove</button>}</div>
             <div className="grid gap-4 sm:grid-cols-[1fr_2fr] sm:items-end">{field('Quantity of this design', item.quantity, (quantity) => setItemList(setPhotoStrips, item.key, 'quantity', quantity), { type: 'number', required: true, error: errors[`photoStrip-${item.key}-quantity`] })}<p className="rounded-xl bg-white px-4 py-3 text-sm text-ink/60">This quantity repeats the selected design and photo group.</p></div>
             <div className="mt-5"><p className="text-sm font-medium">Choose a design <span className="text-brand">*</span></p>
-              <div role="radiogroup" aria-label={`Photo Strip ${stripIndex + 1} designs`} className="mt-2"><button type="button" role="radio" aria-checked={item.designId === 'custom'} onClick={() => setItemList(setPhotoStrips, item.key, 'designId', 'custom')} className={`flex min-h-14 w-full items-center gap-3 rounded-lg border-2 px-3 py-2 text-left ${item.designId === 'custom' ? 'border-brand bg-cream shadow-sm' : 'border-dashed border-brand/40 bg-white'}`}><span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand/10 text-brand">{item.designId === 'custom' ? <Check size={17} /> : <ImagePlus size={17} />}</span><span className="min-w-0"><span className="block text-sm font-semibold">Use my own design</span><span className="block text-xs text-ink/60">We print exactly the picture you upload.</span></span></button><div className="mt-2 flex max-w-full gap-2 overflow-x-auto pb-2">{photoStripDesigns.map((design, index) => { const active = item.designId === design.id; return <div key={design.id} className={`relative w-[76px] shrink-0 overflow-hidden rounded-lg border-2 bg-white sm:w-20 ${active ? 'border-brand shadow-sm' : 'border-sand'}`}><button type="button" role="radio" aria-checked={active} aria-label={design.name || `Photo Strip design ${index + 1}`} onClick={() => setItemList(setPhotoStrips, item.key, 'designId', design.id)} className="block w-full text-left"><img src={design.image} alt={design.name || 'Photo Strip design'} loading="lazy" className="aspect-square w-full object-cover" />{design.name && <span className="block truncate px-1 py-1 text-[10px] font-medium">{design.name}</span>}</button>{active && <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-brand text-white"><Check size={12} /></span>}<button type="button" aria-label={`View ${design.name || `design ${index + 1}`} larger`} onClick={() => setPreviewDesign(design)} className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-white/90 text-ink shadow-sm"><Eye size={13} /></button></div>})}</div></div>
+              <div role="radiogroup" aria-label={`Photo Strip ${stripIndex + 1} designs`} className="mt-2"><button type="button" role="radio" aria-checked={item.designId === 'custom'} onClick={() => setItemList(setPhotoStrips, item.key, 'designId', 'custom')} className={`flex min-h-14 w-full items-center gap-3 rounded-lg border-2 px-3 py-2 text-left ${item.designId === 'custom' ? 'border-brand bg-cream shadow-sm' : 'border-dashed border-brand/40 bg-white'}`}><span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand/10 text-brand">{item.designId === 'custom' ? <Check size={17} /> : <ImagePlus size={17} />}</span><span className="min-w-0"><span className="block text-sm font-semibold">Use my own design</span><span className="block text-xs text-ink/60">We print exactly the picture you upload.</span></span></button><div className="mt-2 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-2">{photoStripDesigns.map((design, index) => { const active = item.designId === design.id; return <div key={design.id} className={`relative w-[76px] shrink-0 overflow-hidden rounded-lg border-2 bg-white sm:w-20 ${active ? 'border-brand shadow-sm' : 'border-sand'}`}><button type="button" role="radio" aria-checked={active} aria-label={design.name || `Photo Strip design ${index + 1}`} onClick={() => setItemList(setPhotoStrips, item.key, 'designId', design.id)} className="block w-full text-left"><DesignThumbImage src={design.image} alt={design.name || 'Photo Strip design'} width={80} height={80} wrapperClassName="aspect-square w-full" className="size-full object-cover" />{design.name && <span className="block truncate px-1 py-1 text-[10px] font-medium">{design.name}</span>}</button>{active && <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-brand text-white"><Check size={12} /></span>}<button type="button" aria-label={`View ${design.name || `design ${index + 1}`} larger`} onClick={() => setPreviewDesign(design)} className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-white/90 text-ink shadow-sm"><Eye size={13} /></button></div>})}</div></div>
               {errors[`photoStrip-${item.key}-design`] && <p className="mt-1 text-xs text-red-700">{errors[`photoStrip-${item.key}-design`]}</p>}
             </div>
             <div className="mt-5 grid gap-5 lg:grid-cols-2"><UploadPicker title={`Photos for Photo Strip #${stripIndex + 1}`} files={item.photos} onChange={(photos) => setItemList(setPhotoStrips, item.key, 'photos', photos)} help="Upload your photos. If you chose your own design, upload that design." error={errors[`photoStrip-${item.key}-photos`]} /><label className="block"><span className="mb-1.5 block text-sm font-medium">Notes (optional)</span><textarea rows="3" value={item.notes} onChange={(event) => setItemList(setPhotoStrips, item.key, 'notes', event.target.value)} className={inputClass} placeholder="Any instructions for this design" /></label></div>
@@ -1031,33 +1375,62 @@ export default function ManualOrderPage() {
             const option = frameOptions.find((row) => row.id === group.optionId)
             const matchingDesigns = designsBySize[group.optionId] ?? []
             const selectedDesign = matchingDesigns.find((design) => design.id === item.designId)
+            const itemBorderColors = borderColorsForFrameConfig(group.optionId, item.designId)
+            const selectedBorderColor = findFrameBorderColor(itemBorderColors, item.borderColorId)
             const hasFrameErrors = Object.keys(errors).some((key) => key.startsWith(`frame-${item.key}-`))
             return <div key={item.key} className="rounded-2xl border border-sand bg-[#FFFEFC] p-3 sm:p-4">
               <details open={expandedFrameKey === item.key} className="group/frame">
                 <summary role="button" aria-label={`Configure Frame #${index + 1}`} onClick={(event) => { event.preventDefault(); setExpandedFrameKey((current) => current === item.key ? '' : item.key) }} className="flex cursor-pointer list-none items-center gap-3 rounded-xl px-1 py-1.5 outline-none focus-visible:ring-2 focus-visible:ring-brand/30 [&::-webkit-details-marker]:hidden">
                   <span className="shrink-0 text-sm font-semibold">Frame #{index + 1}</span>
-                  <span className="min-w-0 flex-1 truncate text-xs text-ink/60">{option?.label || 'Choose size'} · {selectedDesign || item.designId === 'custom' ? (item.designId === 'custom' ? 'Own design' : 'Design selected') : 'Choose design'} · Qty {item.quantity || 1} · {item.photos.length} photo{item.photos.length === 1 ? '' : 's'}</span>
+                  <span className="min-w-0 flex-1 truncate text-xs text-ink/60">{option?.label || 'Choose size'} · {selectedDesign || item.designId === 'custom' ? (item.designId === 'custom' ? 'Own design' : 'Design selected') : 'Choose design'}{itemBorderColors.length > 0 ? ` · ${selectedBorderColor ? `${selectedBorderColor.name} border` : 'Choose border'}` : ''} · Qty {item.quantity || 1} · {item.photos.length} photo{item.photos.length === 1 ? '' : 's'}</span>
                   {hasFrameErrors && <span className="shrink-0 rounded-full bg-red-50 px-2 py-1 text-[10px] font-semibold text-red-700">Needs attention</span>}
                   <ChevronDown size={17} className={`shrink-0 text-ink/55 transition-transform ${expandedFrameKey === item.key ? 'rotate-180' : ''}`} />
                 </summary>
                 <div className="mt-3 border-t border-sand pt-3">
               <div className="mb-3 flex justify-end"><button type="button" onClick={() => removeFrameConfiguration(group.key, item.key)} className="inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-medium text-ink/55 hover:bg-red-50 hover:text-red-700"><Trash2 size={13} /> Remove frame</button></div>
               <div className="grid gap-4 sm:grid-cols-3">
-                <label className="block"><span className="mb-1.5 block text-sm font-medium">Frame size</span><select aria-label={`Frame size for Frame #${index + 1}`} value={group.optionId} onChange={(event) => updateFrameSize(group.key, event.target.value)} className={inputClass}><option value="">Choose a size</option>{frameOptions.map((row) => <option key={row.id} value={row.id}>{row.label} · {formatPrice(row.price)}</option>)}</select>{errors[`frame-${item.key}-option`] && <span className="mt-1 block text-xs text-red-700">{errors[`frame-${item.key}-option`]}</span>}{errors[`frame-size-${group.optionId}`] && <span className="mt-1 block text-xs text-red-700">{errors[`frame-size-${group.optionId}`]}</span>}</label>
+                <label className="block"><span className="mb-1.5 block text-sm font-medium">Frame size</span><select aria-label={`Frame size for Frame #${index + 1}`} value={group.optionId} onChange={(event) => updateFrameSize(group.key, event.target.value)} className={inputClass}><option value="">Choose a size</option>{frameOptions.map((row) => <option key={row.id} value={row.id}>{row.label} · {formatPrice(row.price)}{inactiveFrameSizeIds.has(row.id) ? ' (Out of Stock)' : ''}</option>)}</select>{errors[`frame-${item.key}-option`] && <span className="mt-1 block text-xs text-red-700">{errors[`frame-${item.key}-option`]}</span>}{errors[`frame-size-${group.optionId}`] && <span className="mt-1 block text-xs text-red-700">{errors[`frame-size-${group.optionId}`]}</span>}</label>
                 <label className="block"><span className="mb-1.5 block text-sm font-medium">Repeat this frame</span><input aria-label={`Quantity for Frame #${index + 1}`} type="number" min="1" max={manualCatalog.frames.maxQuantity || 20} value={item.quantity ?? 1} onChange={(event) => updateFrameConfiguration(group.key, item.key, 'quantity', event.target.value)} className={inputClass} />{errors[`frame-${item.key}-quantity`] && <span className="mt-1 block text-xs text-red-700">{errors[`frame-${item.key}-quantity`]}</span>}<span className="mt-1 block text-xs text-ink/50">Repeats this size, design and photo group.</span></label>
                 <div className="rounded-xl bg-cream px-4 py-3 text-sm"><span className="text-xs text-ink/55">Subtotal for {item.quantity || 1}</span><p className="mt-1 font-semibold text-brand">{formatPrice((selectedDesign?.price > 0 ? selectedDesign.price : option?.price || 0) * (Number(item.quantity) || 1))}</p></div>
               </div>
               <div className="mt-5"><p className="text-sm font-medium">Choose a design for this frame <span className="text-brand">*</span></p>
                 <p className="mt-0.5 text-xs text-ink/60">{option ? `Designs available for ${option.label}. Each frame can use a different design.` : 'Choose a frame size to see its designs.'}</p>
-                {!option ? <p className="mt-2 rounded-xl bg-cream px-3 py-2 text-sm text-ink/65">Choose a frame size to see its designs.</p> : <div role="radiogroup" aria-label={`Design for Frame #${index + 1}`} className="mt-2"><button type="button" role="radio" aria-checked={item.designId === 'custom'} onClick={() => updateFrameConfiguration(group.key, item.key, 'designId', 'custom')} className={`flex min-h-14 w-full items-center gap-3 rounded-lg border-2 px-3 py-2 text-left ${item.designId === 'custom' ? 'border-brand bg-cream shadow-sm' : 'border-dashed border-brand/40 bg-white'}`}><span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand/10 text-brand">{item.designId === 'custom' ? <Check size={17} /> : <ImagePlus size={17} />}</span><span className="min-w-0"><span className="block text-sm font-semibold">Use my own design</span><span className="block text-xs text-ink/60">We print exactly the picture you upload.</span></span></button><div className="mt-2 flex max-w-full gap-2 overflow-x-auto pb-2">{matchingDesigns.map((design) => {
-                  const active = item.designId === design.id
-                  return <div key={design.id} className={`relative w-[84px] shrink-0 overflow-hidden rounded-lg border-2 bg-white ${active ? 'border-brand shadow-sm' : 'border-sand'}`}>
-                    <button type="button" role="radio" aria-checked={active} aria-label={design.name || 'Design'} onClick={() => updateFrameConfiguration(group.key, item.key, 'designId', design.id)} className="block w-full text-left"><img src={design.image} alt={design.name || 'Frame design'} loading="lazy" decoding="async" fetchpriority="low" className="size-[80px] object-cover" />{design.name && <span className="block truncate px-1 py-1 text-[10px] font-medium">{design.name}</span>}{active && <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-brand text-white"><Check size={12} /></span>}</button>
-                    <button type="button" aria-label={`View ${design.name || 'design'} larger`} onClick={() => setPreviewDesign(design)} className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-white/90 text-ink shadow"><Eye size={13} /></button>
+                {option && inactiveFrameSizeIds.has(option.id) && <StockOutBanner title={`${option.label} frames are currently Out of Stock`} note="This frame size is currently unavailable for ordering. Please choose another size." className="mt-2" />}
+                {!option ? <p className="mt-2 rounded-xl bg-cream px-3 py-2 text-sm text-ink/65">Choose a frame size to see its designs.</p> : <div role="radiogroup" aria-label={`Design for Frame #${index + 1}`} className="mt-2"><button type="button" role="radio" aria-checked={item.designId === 'custom'} disabled={inactiveFrameSizeIds.has(option.id)} onClick={() => !inactiveFrameSizeIds.has(option.id) && updateFrameConfiguration(group.key, item.key, 'designId', 'custom')} className={`flex min-h-14 w-full items-center gap-3 rounded-lg border-2 px-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-55 ${item.designId === 'custom' ? 'border-brand bg-cream shadow-sm' : 'border-dashed border-brand/40 bg-white'}`}><span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand/10 text-brand">{item.designId === 'custom' ? <Check size={17} /> : <ImagePlus size={17} />}</span><span className="min-w-0"><span className="block text-sm font-semibold">Use my own design</span><span className="block text-xs text-ink/60">We print exactly the picture you upload.</span></span></button><div className="mt-2 flex max-w-full gap-2 overflow-x-auto overscroll-x-contain pb-2">{matchingDesigns.map((design) => {
+                  const inactive = Boolean(design.inactive)
+                  const active = !inactive && item.designId === design.id
+                  return <div key={design.id} className={`relative w-[84px] shrink-0 overflow-hidden rounded-lg border-2 bg-white ${inactive ? 'border-sand opacity-75' : active ? 'border-brand shadow-sm' : 'border-sand'}`}>
+                    <button type="button" role="radio" aria-checked={active} disabled={inactive} aria-label={inactive ? `${design.name || 'Design'} (Out of Stock)` : (design.name || 'Design')} onClick={() => !inactive && updateFrameConfiguration(group.key, item.key, 'designId', design.id)} className="block w-full text-left disabled:cursor-not-allowed"><DesignThumbImage src={design.image} alt={design.name || 'Frame design'} width={80} height={80} wrapperClassName="size-[80px]" className={`size-[80px] object-cover ${inactive ? 'grayscale opacity-75' : ''}`} />{design.name && <span className="block truncate px-1 py-1 text-[10px] font-medium">{design.name}</span>}{inactive ? <span className="absolute inset-x-1 top-1 rounded bg-red-600/95 px-1 py-0.5 text-center text-[9px] font-bold uppercase tracking-wide text-white">Out of Stock</span> : active && <span className="absolute left-1 top-1 grid size-5 place-items-center rounded-full bg-brand text-white"><Check size={12} /></span>}</button>
+                    {!inactive && <button type="button" aria-label={`View ${design.name || 'design'} larger`} onClick={() => setPreviewDesign(design)} className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-white/90 text-ink shadow"><Eye size={13} /></button>}
                   </div>
                 })}</div></div>}
-                {selectedDesign && <div className="mt-3 flex items-center gap-3 rounded-xl border border-brand/15 bg-[#FFFAF8] p-2.5"><img src={selectedDesign.image} alt="" className="size-12 rounded-lg object-cover" /><span className="text-xs text-ink/60">Selected design: <strong className="text-ink">{selectedDesign.name || 'Design'}</strong></span></div>}
+                {selectedDesign && <div className="mt-3 flex items-center gap-3 rounded-xl border border-brand/15 bg-[#FFFAF8] p-2.5"><DesignThumbImage src={selectedDesign.image} alt="" width={48} height={48} wrapperClassName="size-12 shrink-0 rounded-lg" className="size-full object-cover" /><span className="text-xs text-ink/60">Selected design: <strong className="text-ink">{selectedDesign.name || 'Design'}</strong></span></div>}
                 {errors[`frame-${item.key}-design`] && <span className="mt-1 block text-xs text-red-700">{errors[`frame-${item.key}-design`]}</span>}</div>
+              {itemBorderColors.length > 0 && (
+                <div className="mt-5">
+                  <p className="text-sm font-medium">Choose border color <span className="text-brand">*</span></p>
+                  <div role="radiogroup" aria-label={`Border color for Frame #${index + 1}`} className="mt-2 flex flex-wrap gap-2">
+                    {itemBorderColors.map((color) => {
+                      const active = selectedBorderColor?.id === color.id
+                      return (
+                        <button
+                          key={color.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => updateFrameConfiguration(group.key, item.key, 'borderColorId', color.id)}
+                          className={`inline-flex min-h-10 items-center gap-2 rounded-full border-2 px-3.5 py-1.5 text-sm font-medium transition ${active ? 'border-brand bg-cream text-brand shadow-xs' : 'border-sand bg-white text-ink hover:border-brand/40'}`}
+                        >
+                          <span aria-hidden="true" className="size-4 shrink-0 rounded-full border border-black/15 shadow-inner" style={{ backgroundColor: color.hex }} />
+                          <span>{color.name}</span>
+                          {active && <Check size={14} className="text-brand" />}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  {errors[`frame-${item.key}-borderColor`] && <span className="mt-1.5 block text-xs text-red-700">{errors[`frame-${item.key}-borderColor`]}</span>}
+                </div>
+              )}
               <div className="mt-5"><UploadPicker title="Print photos" files={item.photos} onChange={(photos) => updateFrameConfiguration(group.key, item.key, 'photos', photos)} help="Upload the photo or artwork for this frame." error={errors[`frame-${item.key}-photos`]} /></div>
               <label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Notes (optional)</span><textarea rows="2" value={item.notes} onChange={(event) => updateFrameConfiguration(group.key, item.key, 'notes', event.target.value)} className={inputClass} /></label>
                 </div>
@@ -1079,7 +1452,7 @@ export default function ManualOrderPage() {
               <label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Notes (optional)</span><textarea rows="2" value={item.notes} onChange={(event) => updateList(setMiniBooks, item.key, 'notes', event.target.value)} className={inputClass} /></label>
             </div>
           })}</div>
-          <button type="button" disabled={!canAddItems('miniMagazines', miniBooks.length)} onClick={() => addItem(setMiniBooks, 'mini-magazine', { productId: miniProducts[0]?.id || '' })} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand/25 px-4 text-sm font-semibold text-brand hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} /> {canAddItems('miniMagazines', miniBooks.length) ? 'Add another Mini Magazine' : 'Mini Magazine item limit reached'}</button>
+          <button type="button" disabled={!canAddItems('miniMagazines', miniBooks.length)} onClick={() => addItem(setMiniBooks, 'mini-magazine', { productId: firstActiveMini?.id || '' })} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand/25 px-4 text-sm font-semibold text-brand hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} /> {canAddItems('miniMagazines', miniBooks.length) ? 'Add another Mini Magazine' : 'Mini Magazine item limit reached'}</button>
         </ProductSectionCard>}
 
         {selected.magazines && <ProductSectionCard id="magazines" title={`${manualCatalog.magazines.title}s`} subtitle="A4/A5 · page count, category, and photos per item" expanded={expandedProduct === 'magazines'} onToggle={() => setExpandedProduct((current) => current === 'magazines' ? null : 'magazines')}>
@@ -1112,22 +1485,22 @@ export default function ManualOrderPage() {
             const book = songProductFor(item)
             return <div key={item.key} className="rounded-2xl border border-sand bg-[#FFFEFC] p-4 sm:p-5">
               <ItemHeader title={`${book?.title || 'Song Book'} #${index + 1}`} onRemove={() => removeProductItem(setSongBooks, songBooks, 'songBooks', item.key)} />
-              <div className="mb-4 grid gap-3 sm:grid-cols-2"><label className="block text-sm font-medium">Song Book design<select value={item.productId || ''} onChange={(event) => updateList(setSongBooks, item.key, 'productId', event.target.value)} className={`${inputClass} mt-1`}><option value="">Choose a Song Book</option>{songProducts.map((row) => <option key={row.id} value={row.id}>{row.title} · {formatPrice(row.price12)}</option>)}</select></label><div className="rounded-xl bg-cream px-4 py-3 text-sm"><span className="text-xs text-ink/55">12-page catalog price</span><p className="mt-1 font-semibold text-brand">{formatPrice(book?.price12 || 0)}</p></div></div>
+              <div className="mb-4 grid gap-3 sm:grid-cols-2"><label className="block text-sm font-medium">Song Book design<select value={item.productId || ''} onChange={(event) => updateList(setSongBooks, item.key, 'productId', event.target.value)} className={`${inputClass} mt-1`}><option value="">Choose a Song Book</option>{songProducts.map((row) => <option key={row.id} value={row.id} disabled={isItemInactive(row)}>{row.title} · {formatPrice(row.price12)}{isItemInactive(row) ? ' (Out of Stock)' : ''}</option>)}</select></label><div className="rounded-xl bg-cream px-4 py-3 text-sm"><span className="text-xs text-ink/55">12-page catalog price</span><p className="mt-1 font-semibold text-brand">{formatPrice(book?.price12 || 0)}</p></div></div>
               {field('Song name', item.songName, (value) => updateList(setSongBooks, item.key, 'songName', value), { required: true, error: errors[`song-${item.key}-name`] })}
               <label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Song lyrics <span className="text-brand">*</span></span><textarea rows="6" value={item.lyrics} onChange={(event) => updateList(setSongBooks, item.key, 'lyrics', event.target.value)} className={inputClass} placeholder="Paste the lyrics for this song" /><span className="mt-1 block text-xs text-ink/50">Around 60–80 words works well in the layout. Longer lyrics are welcome too.</span>{errors[`song-${item.key}-lyrics`] && <span className="mt-1 block text-xs text-red-700">{errors[`song-${item.key}-lyrics`]}</span>}</label>
               <label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Additional notes (optional)</span><textarea rows="2" value={item.notes} onChange={(event) => updateList(setSongBooks, item.key, 'notes', event.target.value)} className={inputClass} /></label>
               <div className="mt-5"><UploadPicker title="Photos for this Song Book" files={item.photos} onChange={(photos) => setSongBooks((list) => list.map((row) => row.key === item.key ? { ...row, photos, frontId: photos.some((photo) => photo.id === row.frontId) ? row.frontId : '', backId: photos.some((photo) => photo.id === row.backId) ? row.backId : '' } : row))} help="Choose front and back directly under each photo." error={photoErrors.photos || photoErrors.front || photoErrors.back} frontId={item.frontId} backId={item.backId} onCoverChange={(key, value) => updateList(setSongBooks, item.key, key, value)} /></div>
             </div>
           })}</div>
-          <button type="button" disabled={!canAddItems('songBooks', songBooks.length)} onClick={() => addItem(setSongBooks, 'song-book', { productId: songProducts[0]?.id || '' })} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand/25 px-4 text-sm font-semibold text-brand hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} /> {canAddItems('songBooks', songBooks.length) ? 'Add another Song Book' : 'Song Book item limit reached'}</button>
+          <button type="button" disabled={!canAddItems('songBooks', songBooks.length)} onClick={() => addItem(setSongBooks, 'song-book', { productId: firstActiveSong?.id || '' })} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand/25 px-4 text-sm font-semibold text-brand hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} /> {canAddItems('songBooks', songBooks.length) ? 'Add another Song Book' : 'Song Book item limit reached'}</button>
         </ProductSectionCard>}
         {selected.giftCards && <ProductSectionCard id="giftCards" title="Gift Cards" subtitle="Pick a size and write a letter for your card. Add any other instructions in the optional notes." expanded={expandedProduct === 'giftCards'} onToggle={() => setExpandedProduct((current) => current === 'giftCards' ? null : 'giftCards')}>
           <div className="space-y-4">{giftCards.map((item, index) => {
-            const gift = giftProducts.find((row) => row.id === item.productId) ?? giftProducts[0]
+            const gift = giftProducts.find((row) => row.id === item.productId) ?? firstActiveGift
             const sizes = availableSizes(gift)
             return <div key={item.key} className="rounded-2xl border border-sand bg-[#FFFEFC] p-4 sm:p-5">
               <ItemHeader title={`${gift?.title || 'Gift Card'} #${index + 1}`} onRemove={() => removeProductItem(setGiftCards, giftCards, 'giftCards', item.key)} />
-              {giftProducts.length > 1 && <label className="mb-4 block text-sm font-medium">Card design<select value={gift?.id || ''} onChange={(event) => updateList(setGiftCards, item.key, 'productId', event.target.value)} className={`${inputClass} mt-1`}>{giftProducts.map((row) => <option key={row.id} value={row.id}>{row.title}</option>)}</select></label>}
+              {giftProducts.length > 1 && <label className="mb-4 block text-sm font-medium">Card design<select value={gift?.id || ''} onChange={(event) => updateList(setGiftCards, item.key, 'productId', event.target.value)} className={`${inputClass} mt-1`}>{giftProducts.map((row) => <option key={row.id} value={row.id} disabled={isItemInactive(row)}>{row.title}{isItemInactive(row) ? ' (Out of Stock)' : ''}</option>)}</select></label>}
               <div className="mb-4 grid grid-cols-2 gap-3">{sizes.map((size) => <button key={size.id} type="button" onClick={() => updateList(setGiftCards, item.key, 'sizeId', size.id)} className={`rounded-xl border p-3 text-left text-sm ${item.sizeId === size.id ? 'border-brand bg-cream' : 'border-sand'}`}><span className="block font-semibold">{size.label}</span><span className="block text-xs text-ink/55">{size.cm}</span><span className="mt-1 block font-semibold text-brand">{formatPrice(giftCardPrice(gift, size.id))}</span></button>)}</div>
               {errors[`gift-${item.key}-size`] && <p className="-mt-2 mb-3 text-xs text-red-700">{errors[`gift-${item.key}-size`]}</p>}
               {field('From (your name on the card, optional)', item.from, (value) => updateList(setGiftCards, item.key, 'from', value.slice(0, 60)))}
@@ -1135,11 +1508,11 @@ export default function ManualOrderPage() {
               <label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Other notes (optional)</span><textarea rows="3" value={item.notes} onChange={(event) => updateList(setGiftCards, item.key, 'notes', event.target.value)} className={inputClass} placeholder="Add any other instructions for this Gift Card" /></label>
             </div>
           })}</div>
-          <button type="button" disabled={!canAddItems('giftCards', giftCards.length)} onClick={() => setGiftCards((list) => [...list, newGiftCard(giftProducts[0])])} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand/25 px-4 text-sm font-semibold text-brand hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} /> {canAddItems('giftCards', giftCards.length) ? 'Add another Gift Card' : 'Gift Card item limit reached'}</button>
+          <button type="button" disabled={!canAddItems('giftCards', giftCards.length)} onClick={() => setGiftCards((list) => [...list, newGiftCard(firstActiveGift)])} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand/25 px-4 text-sm font-semibold text-brand hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} /> {canAddItems('giftCards', giftCards.length) ? 'Add another Gift Card' : 'Gift Card item limit reached'}</button>
         </ProductSectionCard>}
         {selected.wishCards && <ProductSectionCard id="wishCards" title="Wish Cards" subtitle="Pick a size, upload one picture, and add any other instructions in the optional notes." expanded={expandedProduct === 'wishCards'} onToggle={() => setExpandedProduct((current) => current === 'wishCards' ? null : 'wishCards')}>
           <div className="space-y-4">{wishCards.map((item, index) => {
-            const wish = wishProducts.find((row) => row.id === item.productId) ?? wishProducts[0]
+            const wish = wishProducts.find((row) => row.id === item.productId) ?? firstActiveWish
             const cardSizes = availableSizes(wish)
             return <div key={item.key} className="rounded-2xl border border-sand bg-[#FFFEFC] p-4 sm:p-5">
               <ItemHeader title={`${wish?.title || 'Wish Card'} #${index + 1}`} onRemove={() => removeProductItem(setWishCards, wishCards, 'wishCards', item.key)} />
@@ -1149,7 +1522,7 @@ export default function ManualOrderPage() {
               <label className="mt-4 block"><span className="mb-1.5 block text-sm font-medium">Other notes (optional)</span><textarea rows="3" value={item.notes} onChange={(event) => updateList(setWishCards, item.key, 'notes', event.target.value)} className={inputClass} placeholder="Add any other instructions for this Wish Card" /></label>
             </div>
           })}</div>
-          <button type="button" disabled={!canAddItems('wishCards', wishCards.length)} onClick={() => setWishCards((list) => [...list, newWishCard(wishProducts[0])])} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand/25 px-4 text-sm font-semibold text-brand hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} /> {canAddItems('wishCards', wishCards.length) ? 'Add another Wish Card' : 'Wish Card item limit reached'}</button>
+          <button type="button" disabled={!canAddItems('wishCards', wishCards.length)} onClick={() => setWishCards((list) => [...list, newWishCard(firstActiveWish)])} className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-brand/25 px-4 text-sm font-semibold text-brand hover:bg-cream disabled:cursor-not-allowed disabled:opacity-50"><Plus size={16} /> {canAddItems('wishCards', wishCards.length) ? 'Add another Wish Card' : 'Wish Card item limit reached'}</button>
         </ProductSectionCard>}
         {(errors.framesEmpty || errors.miniEmpty || errors.magazinesEmpty || errors.songBooksEmpty || errors.giftEmpty || errors.wishEmpty || errors.photoStripEmpty) && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{errors.framesEmpty || errors.miniEmpty || errors.magazinesEmpty || errors.songBooksEmpty || errors.giftEmpty || errors.wishEmpty || errors.photoStripEmpty}</p>}
         <div className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-brand/25 bg-cream/70 px-3.5 py-2.5 text-xs sm:text-sm">
@@ -1159,7 +1532,7 @@ export default function ManualOrderPage() {
           </button>
         </div>
         <div className="flex items-center justify-between gap-4 rounded-2xl bg-brand px-5 py-4 text-white"><span className="text-sm text-white/75">Current product subtotal</span><strong className="text-xl">{formatPrice(productSubtotal)}</strong></div>
-        <div className="hidden justify-between gap-4 sm:flex"><Button variant="outline" onClick={goBack} className="min-h-12 gap-2"><ArrowLeft size={17} /> Back to products</Button><Button onClick={advance} className="min-h-12 gap-2 px-6">Continue to delivery <ArrowRight size={17} /></Button></div>
+        <div ref={inlineActionsRef} className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-between sm:gap-4"><Button variant="outline" onClick={goBack} className="min-h-12 w-full justify-center gap-2 sm:w-auto"><ArrowLeft size={17} /> Back to products</Button><Button onClick={advance} className="min-h-12 w-full justify-center gap-2 px-6 sm:w-auto">Continue to delivery <ArrowRight size={17} /></Button></div>
       </div>}
 
       {step === 2 && <div className="grid items-start gap-6 lg:grid-cols-[1fr_340px]">
@@ -1183,7 +1556,7 @@ export default function ManualOrderPage() {
           <div className="mt-4 space-y-3 text-sm"><div className="flex justify-between gap-3"><span className="text-ink/60">Products</span><span>{formatPrice(productSubtotal)}</span></div><div className="flex justify-between gap-3"><span className="text-ink/60">Standard delivery</span><span>{formatPrice(shipping)}</span></div>{hasRushProducts && delivery.date && <div className="flex justify-between gap-3"><span className="text-ink/60">Express surcharge</span><span>{formatPrice(surcharge || 0)}</span></div>}<div className="border-t border-sand pt-3"><div className="flex justify-between gap-3 text-base font-semibold"><span>Estimated total</span><span className="text-brand">{formatPrice(total)}</span></div></div></div>
           <p className="mt-4 rounded-xl bg-cream p-3 text-xs leading-5 text-ink/60">We’ll confirm your order and delivery plan on WhatsApp before production.</p>
         </aside>
-        <div className="hidden justify-between gap-4 lg:col-span-2 sm:flex"><Button variant="outline" onClick={goBack} className="min-h-12 gap-2"><ArrowLeft size={17} /> Back</Button><Button onClick={advance} className="min-h-12 gap-2 px-6">Continue to your information <ArrowRight size={17} /></Button></div>
+        <div ref={inlineActionsRef} className="flex flex-col-reverse gap-2.5 lg:col-span-2 sm:flex-row sm:justify-between sm:gap-4"><Button variant="outline" onClick={goBack} className="min-h-12 w-full justify-center gap-2 sm:w-auto"><ArrowLeft size={17} /> Back</Button><Button onClick={advance} className="min-h-12 w-full justify-center gap-2 px-6 sm:w-auto">Continue to your information <ArrowRight size={17} /></Button></div>
       </div>}
 
       {step === 3 && <div className="mx-auto max-w-4xl space-y-6">
@@ -1194,7 +1567,7 @@ export default function ManualOrderPage() {
             {field('Your WhatsApp number', customer.whatsapp, handleCustomerWhatsappChange, { type: 'tel', required: true, placeholder: '01XXXXXXXXX or +33 7...', error: errors.whatsapp })}
           </div>
         </SectionCard>
-        <div className="hidden justify-between gap-4 sm:flex"><Button variant="outline" onClick={goBack} className="min-h-12 gap-2"><ArrowLeft size={17} /> Back</Button><Button onClick={advance} className="min-h-12 gap-2 px-6">Review order <ArrowRight size={17} /></Button></div>
+        <div ref={inlineActionsRef} className="flex flex-col-reverse gap-2.5 sm:flex-row sm:justify-between sm:gap-4"><Button variant="outline" onClick={goBack} className="min-h-12 w-full justify-center gap-2 sm:w-auto"><ArrowLeft size={17} /> Back</Button><Button onClick={advance} className="min-h-12 w-full justify-center gap-2 px-6 sm:w-auto">Review order <ArrowRight size={17} /></Button></div>
       </div>}
 
       {step === 4 && <div className="mx-auto max-w-4xl space-y-6">
@@ -1203,7 +1576,7 @@ export default function ManualOrderPage() {
             let title = ''; let option = ''; let unitPrice = item.price || 0; let quantity = Number(item.quantity ?? item.qty ?? 1)
             if (item.type === 'polaroids') { title = polaroidProduct?.name || manualCatalog.polaroids.title; option = `${quantity} prints · ${formatPrice(polaroidUnitPrice)} each${pricedPolaroids.applied ? ` · offer ${pricedPolaroids.applied.pieces}+` : ''}` }
             if (item.type === 'photo-strip') { title = photoStripProduct?.name || 'Photo Strip'; option = `${quantity} strips · ${item.designId === 'custom' ? 'Own design' : item.design?.name || 'Design selected'}${pricedPhotoStrip.applied ? ` · offer ${pricedPhotoStrip.applied.pieces}+` : ''}` }
-            if (item.type === 'frame') { const design = frameDesigns.find((row) => row.id === item.designId); title = `Frame #${index + 1}`; option = [item.optionId, item.designId === 'custom' ? 'Own design' : design?.name].filter(Boolean).join(' · '); unitPrice = design?.price > 0 ? design.price : frameOptions.find((row) => row.id === item.optionId)?.price || 0 }
+            if (item.type === 'frame') { const design = frameDesigns.find((row) => row.id === item.designId); const borderColor = findFrameBorderColor(borderColorsForFrameConfig(item.optionId, item.designId), item.borderColorId); title = `Frame #${index + 1}`; option = [item.optionId, item.designId === 'custom' ? 'Own design' : design?.name, borderColor ? `${borderColor.name} border` : ''].filter(Boolean).join(' · '); unitPrice = design?.price > 0 ? design.price : frameOptions.find((row) => row.id === item.optionId)?.price || 0 }
             if (item.type === 'mini-magazine') { title = item.product?.title || 'Mini Pocket Magazine'; option = '8 pages'; unitPrice = Number(item.product?.price) || 0 }
             if (item.type === 'magazine') { title = `${manualCatalog.magazines.title} #${index + 1}`; const size = magazineOptions.find((row) => row.id === item.sizeId); option = `${size ? `${size.format} · ${size.pages} pages · ` : ''}${item.category}${item.wrapping ? ' · Wrapping' : ''}`; unitPrice = (size?.price || 0) + (item.wrapping ? 30 : 0) }
             if (item.type === 'gift-card') { title = `${item.product?.title || 'Gift Card'} #${index + 1}`; option = `${sizeById(item.sizeId)?.label || ''} · letter + notes`; unitPrice = Number(item.price) || 0 }
@@ -1220,40 +1593,55 @@ export default function ManualOrderPage() {
           <div className="space-y-3 text-sm"><div className="flex justify-between"><span className="text-ink/60">Product subtotal</span><span>{formatPrice(productSubtotal)}</span></div><div className="flex justify-between"><span className="text-ink/60">Standard delivery ({delivery.area === 'inside' ? 'Inside Dhaka' : 'Outside Dhaka'})</span><span>{formatPrice(shipping)}</span></div>{hasRushProducts && <div className="flex justify-between"><span className="text-ink/60">Magazine/Song Book express surcharge</span><span>{formatPrice(surcharge || 0)}</span></div>}<div className="flex justify-between border-t border-sand pt-4 text-lg font-bold"><span>Grand total</span><span className="text-brand">{formatPrice(total)}</span></div></div>
         </SectionCard>
         {submitError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{submitError}</div>}
-        <div className="hidden flex-col-reverse justify-between gap-3 sm:flex sm:flex-row"><Button variant="outline" onClick={goBack} disabled={submitting} className="min-h-12 gap-2"><ArrowLeft size={17} /> Back and edit</Button><Button onClick={submitOrder} disabled={submitting} className="min-h-12 gap-2 px-6">{submitting ? 'Sending order…' : 'Place order'} <Sparkles size={17} /></Button></div>
+        <div ref={inlineActionsRef} className="flex flex-col-reverse justify-between gap-3 sm:flex-row"><Button variant="outline" onClick={goBack} disabled={submitting} className="min-h-12 w-full justify-center gap-2 sm:w-auto"><ArrowLeft size={17} /> Back and edit</Button><Button onClick={submitOrder} disabled={submitting} className="min-h-12 w-full justify-center gap-2 px-6 sm:w-auto">{submitting ? 'Sending order…' : 'Place order'} <Sparkles size={17} /></Button></div>
       </div>}
     </div>
-    <div className="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-white/95 px-4 pb-[calc(env(safe-area-inset-bottom)+.65rem)] pt-2.5 shadow-[0_-8px_24px_rgba(52,43,41,.08)] sm:hidden">
-      <div className="mx-auto max-w-6xl">
-        {step === 0 ? (
-          <>
-            {selectedStep0Cards.length > 0 && (
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <span className="text-xs font-medium text-ink/65">{selectedStep0Cards.length} selected</span>
-                <span className="max-w-[65%] truncate text-xs font-semibold text-brand">{selectedStep0Cards.map((card) => card.title).join(', ')}</span>
-              </div>
-            )}
-            <div className="flex gap-2">
-              {selectedStep0Cards.length === 0 && magazineCard ? (
-                <Button onClick={startMagazineOrder} disabled={submitting} className="min-h-11 flex-1 gap-2 text-sm">Start Magazine Order <ArrowRight size={16} /></Button>
-              ) : (
-                <Button onClick={advance} disabled={submitting} className="min-h-11 flex-1 gap-2 text-sm">{selectedStep0Cards.length > 0 ? `Continue (${selectedStep0Cards.length})` : 'Continue'} <ArrowRight size={16} /></Button>
+    {showMobileStickyBar && (
+      <div data-mobile-sticky-bar="true" className="fixed inset-x-0 bottom-0 z-40 border-t border-sand bg-white/95 px-4 pb-[calc(env(safe-area-inset-bottom)+.65rem)] pt-2.5 shadow-[0_-8px_24px_rgba(52,43,41,.08)] sm:hidden">
+        <div className="mx-auto max-w-6xl">
+          {step === 0 ? (
+            <>
+              {selectedStep0Cards.length > 0 && (
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <span className="text-xs font-medium text-ink/65">{selectedStep0Cards.length} selected</span>
+                  <span className="max-w-[65%] truncate text-xs font-semibold text-brand">{selectedStep0Cards.map((card) => card.title).join(', ')}</span>
+                </div>
               )}
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="mb-2 flex items-center justify-between gap-3"><span className="text-xs text-ink/60">{step < 2 ? 'Product subtotal' : step === 4 ? 'Grand total' : 'Estimated total'}</span><strong className="text-sm text-brand">{formatPrice(step < 2 ? productSubtotal : total)}</strong></div>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={goBack} disabled={submitting} aria-label="Go back" className="min-h-11 shrink-0 gap-1.5 px-3"><ArrowLeft size={16} /><span>Back</span></Button>
-              <Button onClick={step === 4 ? submitOrder : advance} disabled={submitting} className="min-h-11 flex-1 gap-2 text-xs leading-tight sm:text-base">{step === 1 ? 'Continue to delivery' : step === 2 ? 'Continue to your information' : step === 3 ? 'Review order' : submitting ? 'Sending order…' : 'Place order'}{step === 4 ? <Sparkles size={16} /> : <ArrowRight size={16} />}</Button>
-            </div>
-          </>
-        )}
+              <div className="flex gap-2">
+                {selectedStep0Cards.length === 0 && magazineCard ? (
+                  <Button onClick={startMagazineOrder} disabled={submitting} className="min-h-11 flex-1 gap-2 text-sm">Start Magazine Order <ArrowRight size={16} /></Button>
+                ) : (
+                  <Button onClick={advance} disabled={submitting} className="min-h-11 flex-1 gap-2 text-sm">{selectedStep0Cards.length > 0 ? `Continue (${selectedStep0Cards.length})` : 'Continue'} <ArrowRight size={16} /></Button>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="mb-2 flex items-center justify-between gap-3"><span className="text-xs text-ink/60">{step < 2 ? 'Product subtotal' : step === 4 ? 'Grand total' : 'Estimated total'}</span><strong className="text-sm text-brand">{formatPrice(step < 2 ? productSubtotal : total)}</strong></div>
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={goBack} disabled={submitting} aria-label="Go back" className="min-h-11 shrink-0 gap-1.5 px-3"><ArrowLeft size={16} /><span>Back</span></Button>
+                <Button onClick={step === 4 ? submitOrder : advance} disabled={submitting} className="min-h-11 flex-1 gap-2 text-xs leading-tight sm:text-base">{step === 1 ? 'Continue to delivery' : step === 2 ? 'Continue to your information' : step === 3 ? 'Review order' : submitting ? 'Sending order…' : 'Place order'}{step === 4 ? <Sparkles size={16} /> : <ArrowRight size={16} />}</Button>
+              </div>
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    )}
   </Container>
   {magazineSizePreviewOpen && <MagazineSizePreview onClose={() => setMagazineSizePreviewOpen(false)} />}
+  {leaveConfirm && (
+    <div className="fixed inset-0 z-[110] grid place-items-center bg-ink/55 p-4 backdrop-blur-[2px]" role="presentation" onClick={() => setLeaveConfirm(null)}>
+      <section role="alertdialog" aria-modal="true" aria-labelledby="leave-order-title" aria-describedby="leave-order-description" onClick={(event) => event.stopPropagation()} className="w-full max-w-sm rounded-2xl border border-sand bg-white p-6 shadow-2xl sm:p-7">
+        <div className="mx-auto grid size-12 place-items-center rounded-full bg-[#FDF2F2] text-brand"><AlertTriangle size={24} /></div>
+        <h2 id="leave-order-title" className="mt-4 text-center font-serif text-2xl text-brand">Leave your order?</h2>
+        <p id="leave-order-description" className="mt-2 text-center text-sm leading-6 text-ink/70">You have unsaved order details. If you leave now, your selected products and filled information will be cleared.</p>
+        <div className="mt-6 flex flex-col gap-2.5 sm:flex-row-reverse">
+          <Button type="button" onClick={() => setLeaveConfirm(null)} className="min-h-11 w-full justify-center">Stay on order</Button>
+          <Button type="button" variant="outline" onClick={handleConfirmLeave} className="min-h-11 w-full justify-center border-red-200 text-red-700 hover:bg-red-50">Leave order</Button>
+        </div>
+      </section>
+    </div>
+  )}
   {submitting && <div className="fixed inset-0 z-[100] grid place-items-center bg-ink/55 p-4" role="presentation">
     <section role="dialog" aria-modal="true" aria-labelledby="order-upload-title" aria-describedby="order-upload-description" className="w-full max-w-md rounded-2xl border border-sand bg-white p-6 shadow-2xl sm:p-8">
       <div className="mx-auto grid size-14 place-items-center rounded-full bg-cream text-brand"><Loader2 size={27} className="animate-spin" /></div>

@@ -4,11 +4,16 @@ import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Send, ShoppingCart } from
 import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
 import useAsync from '../../shared/hooks/useAsync'
+import useProductStock from '../../shared/hooks/useProductStock'
+import useSoftKeyboardOpen from '../../shared/hooks/useSoftKeyboardOpen'
+import { StockOutOrderBlock } from '../../shared/ui/StockOutNotice'
+import { isItemInactive } from '../../shared/utils/productStock'
 import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
-import { customerProfileApi, getActiveAddons, getFrameDesigns, getMagazine, getOccasions, getOrderSettings, getProducts, getSizes, ordersApi } from '../../shared/services/contentService'
+import { customerProfileApi, getActiveAddons, getFrameDesigns, getFrameProducts, getMagazine, getOccasions, getOrderSettings, getProducts, getSizes, ordersApi } from '../../shared/services/contentService'
 import { formatPrice } from '../../shared/utils/format'
 import { parseOptions } from '../../shared/utils/options'
+import { borderColorsForFrameSize, findFrameBorderColor } from '../../shared/utils/frameSizeMapping'
 import { photoStripPricing, polaroidPricing, validPacks } from '../polaroids/packs'
 import { STEPS } from './data'
 import { sizesForMagazine } from '../magazine-detail/data'
@@ -68,7 +73,7 @@ function reconcile(draft, { sizes, formats, addons, products, settings }) {
   return { ...draft, picks, contact: { ...emptyContact, ...draft.contact }, addons: selectedAddons, addonDetails }
 }
 
-function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed, occasions, settings, resumeDraft, customerProfile, customerEmail, cartMode, ownOrders }) {
+function Wizard({ magazine, sizes, addons, products, frameDesigns, frameProducts, addonsFailed, occasions, settings, resumeDraft, customerProfile, customerEmail, cartMode, ownOrders }) {
   const navigate = useNavigate()
   const { items: cartItems, add: addToCart, put: putCartItem, replace: replaceCartItem, remove: removeCartItem } = useCart()
   const [params, setParams] = useSearchParams()
@@ -156,6 +161,7 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
   }, [draft, status])
 
   const step = Math.min(Math.max(1, Number(params.get('step')) || 1), draft.reached, flowSteps.length)
+  const keyboardOpen = useSoftKeyboardOpen(step)
   const firstStepRun = useRef(true)
   useEffect(() => {
     topRef.current?.scrollIntoView?.({ block: 'start' })
@@ -196,9 +202,17 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
     const qty = hasQuantityPricing && packs.length ? 1 : quantity
     const designList = a.id === 'frame' ? frameDesigns : a.id === 'photo-strip' ? (product?.designs ?? []) : []
     const design = designList.find((item) => item.id === detail.designId && (a.id !== 'frame' || !option?.id || item.sizeId === option.id))
+    const frameOptions = a.id === 'frame' ? parseOptions(product?.options) : []
+    const borderColors = a.id === 'frame'
+      ? borderColorsForFrameSize(frameProducts, option?.id || detail.optionId, frameOptions, {
+        frameId: design?.frameId || '',
+        frameDesigns,
+      })
+      : []
+    const borderColor = a.id === 'frame' ? findFrameBorderColor(borderColors, detail.borderColorId) : null
     const optionLabel = hasQuantityPricing ? `${quantity} ${a.id === 'photo-strip' ? 'strip' : 'piece'}${quantity === 1 ? '' : 's'}${pricing?.breakdown ? ` · ${pricing.breakdown}` : pricing.applied ? ` · offer ${pricing.applied.pieces}+` : ` · ${formatPrice(unitPrice)} each`}` : option?.label || 'Add-on'
-    return { ...a, ...detail, qty, requestedQty: quantity, product, price, design, optionLabel }
-  }), [addons, draft.addons, draft.addonDetails, products, frameDesigns])
+    return { ...a, ...detail, qty, requestedQty: quantity, product, price, design, borderColor, borderColors, optionLabel }
+  }), [addons, draft.addons, draft.addonDetails, products, frameDesigns, frameProducts])
   const totals = calcTotals({ copies, addons: chosenAddons, location: draft.delivery.location, date: draft.delivery.date, settings, now })
 
   // Save to Cart: keeps whatever is filled in so far (nothing is required) and lists it in the cart as a draft.
@@ -302,6 +316,8 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
         next[`addon.${addon.id}`] = 'Choose a Photo Strip design.'
       } else if (addon.id === 'frame' && !photos.length) {
         next[`addon.${addon.id}`] = 'Upload at least one print photo for your frame. There is no photo count limit.'
+      } else if (addon.id === 'frame' && addon.borderColors?.length > 0 && !addon.borderColor) {
+        next[`addon.${addon.id}`] = 'Choose a border color for your frame.'
       } else if (addon.id === 'frame' && frameDesigns.some((design) => design.sizeId === addon.optionId) && !addon.design) {
         next[`addon.${addon.id}`] = 'Choose a frame design.'
       } else if (parseOptions(addon.product?.options).length && !parseOptions(addon.product?.options).some((option) => option.id === addon.optionId)) {
@@ -495,7 +511,7 @@ function Wizard({ magazine, sizes, addons, products, frameDesigns, addonsFailed,
 
             <StepView ctx={ctx} />
 
-            <div className="fixed inset-x-0 bottom-0 z-30 border-t border-sand bg-white/95 px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:static lg:mt-6 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+            <div className={`${keyboardOpen ? 'static mt-6 rounded-2xl border border-sand bg-white px-3 py-3 shadow-sm' : 'fixed inset-x-0 bottom-0 z-30 border-t border-sand bg-white/95 px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]'} lg:static lg:mt-6 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none`}>
               <div className="mx-auto flex max-w-[1488px] items-center gap-2 sm:px-2 lg:gap-3 lg:px-0">
                 <Button type="button" variant="outline" size="sm" className="shrink-0 gap-1.5 max-[460px]:px-3" onClick={back} disabled={busy}>
                   <ArrowLeft size={16} /> Back
@@ -552,8 +568,10 @@ export default function OrderPage() {
   const addons = useAsync(getActiveAddons)
   const products = useAsync(getProducts)
   const frameDesigns = useAsync(getFrameDesigns)
+  const frameProducts = useAsync(getFrameProducts)
   const occasions = useAsync(getOccasions)
   const settings = useAsync(getOrderSettings)
+  const { loading: stockLoading, isStockOut, noteFor } = useProductStock()
   const profile = useAsync(() => customerProfileApi.get(user?.uid), [user?.uid])
   const ownOrders = useAsync(() => (user?.uid && ordersApi?.mine ? ordersApi.mine(user.uid).catch(() => []) : Promise.resolve([])), [user?.uid])
   // ?draft=ID is a link from the cart that resumes a saved draft
@@ -563,7 +581,8 @@ export default function OrderPage() {
   const resume = useAsync(() => (resumeId ? savedDrafts.get(resumeId) : Promise.resolve(null)), [resumeId])
 
   const parts = [magazine, sizes, occasions, settings]
-  if (parts.some((p) => p.loading) || addons.loading || products.loading || resume.loading || profile.loading) return <p className="py-32 text-center text-ink/60">Loading…</p>
+  if (parts.some((p) => p.loading) || addons.loading || products.loading || resume.loading || profile.loading || stockLoading) return <p className="py-32 text-center text-ink/60">Loading…</p>
+  if (isStockOut('magazines') || isItemInactive(magazine.data)) return <StockOutOrderBlock productName={magazine.data?.title || 'Magazines'} note={noteFor('magazines')} backTo="/magazines" backLabel="Back to Magazines" />
   if (parts.some((p) => p.error))
     return (
       <div className="py-32 text-center">
@@ -577,15 +596,17 @@ export default function OrderPage() {
   const availableSizes = sizesForMagazine(sizes.data, magazine.data)
   if (!availableSizes.length) return <p className="py-32 text-center text-ink/60">No sizes are available to order right now.</p>
   if (!getFormats(settings.data).some((f) => sizesFor(availableSizes, f).length)) return <Navigate to={`/magazines/${id}`} replace />
+  const inStockAddons = (addons.data ?? []).filter((addon) => !isStockOut(addon.id) && !isItemInactive(addon) && !addon.catalogInactive)
 
   return (
     <Wizard
       key={`${magazine.data.id}-${search.get('cartItemKey') ?? search.get('draft') ?? ''}-${resume.data?.id ?? ''}-${cartMode ? 'cart' : 'order'}`}
       magazine={magazine.data}
       sizes={availableSizes}
-      addons={addons.data ?? []}
+      addons={inStockAddons}
       products={products.data ?? []}
-      frameDesigns={frameDesigns.data ?? []}
+      frameDesigns={(frameDesigns.data ?? []).filter((design) => !design.inactive)}
+      frameProducts={frameProducts.data ?? []}
       addonsFailed={Boolean(addons.error)}
       occasions={occasions.data.map(withFields)}
       settings={settings.data}

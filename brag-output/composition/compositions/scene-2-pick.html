@@ -1,0 +1,357 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      background: #fbf6f7;
+      overflow: hidden;
+      font-family: "Inter", sans-serif;
+      color: #2a1a1c;
+    }
+    .s2-bg {
+      position: absolute;
+      inset: 0;
+      background: #fbf6f7;
+    }
+    .s2-ambient {
+      position: absolute;
+      left: 50%;
+      top: 38%;
+      width: 900px;
+      height: 900px;
+      margin-left: -450px;
+      margin-top: -450px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(225, 97, 145, 0.14) 0%, rgba(251, 246, 247, 0) 68%);
+      pointer-events: none;
+    }
+    .s2-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 310px 120px 460px 120px;
+      gap: 20px;
+    }
+    .s2-header {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .s2-kicker {
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #6b3f45;
+    }
+    .s2-title {
+      font-family: "EB Garamond", Georgia, serif;
+      font-size: 68px;
+      font-weight: 700;
+      line-height: 1.02;
+      color: #2a1a1c;
+      text-align: center;
+    }
+    .s2-stepper {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 8px;
+      background: #ffffff;
+      border: 2px solid #f0e4e7;
+      border-radius: 20px;
+      padding: 8px;
+    }
+    .s2-step {
+      padding: 12px 4px;
+      border-radius: 12px;
+      text-align: center;
+      font-size: 30px;
+      font-weight: 700;
+      color: #512e30;
+      background: #f0e4e7;
+    }
+    .s2-step-active {
+      background: #512e30;
+      color: #ffffff;
+    }
+    .s2-hero-card {
+      width: 100%;
+      background: #ffffff;
+      border: 3px solid #512e30;
+      border-radius: 28px;
+      padding: 24px 26px;
+      box-shadow: 0 22px 48px rgba(81, 46, 48, 0.12);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .s2-hero-top {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+    }
+    .s2-mag-thumb {
+      width: 146px;
+      height: 184px;
+      border-radius: 18px;
+      background: #fbf6f7;
+      border: 2px solid #f0e4e7;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .s2-mag-arch {
+      width: 100%;
+      flex: 1;
+      border-radius: 60px 60px 10px 10px;
+      background: linear-gradient(155deg, #f2c9d3 0%, #c68595 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s2-badge {
+      display: inline-block;
+      background: #512e30;
+      color: #ffffff;
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 6px 18px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+    .s2-hero-name {
+      font-family: "EB Garamond", Georgia, serif;
+      font-size: 58px;
+      font-weight: 700;
+      color: #512e30;
+      line-height: 1.02;
+    }
+    .s2-hero-meta {
+      margin-top: 6px;
+      font-size: 32px;
+      font-weight: 600;
+      color: #5a393d;
+    }
+    .s2-hero-meta strong {
+      color: #512e30;
+      font-weight: 800;
+    }
+    .s2-cta-wrap {
+      position: relative;
+      width: 100%;
+    }
+    .s2-cta-btn {
+      width: 100%;
+      padding: 20px 26px;
+      border-radius: 18px;
+      background: #512e30;
+      color: #ffffff;
+      font-size: 34px;
+      font-weight: 700;
+      text-align: center;
+      letter-spacing: 0.01em;
+    }
+    .s2-tap-dot {
+      position: absolute;
+      right: 84px;
+      top: 50%;
+      width: 62px;
+      height: 62px;
+      margin-top: -31px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.92);
+      border: 5px solid #e16191;
+      pointer-events: none;
+    }
+    .s2-other-wrap {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .s2-other-title {
+      font-family: "EB Garamond", Georgia, serif;
+      font-size: 42px;
+      font-weight: 700;
+      color: #512e30;
+    }
+    .s2-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    .s2-card {
+      background: #ffffff;
+      border: 2px solid #f0e4e7;
+      border-radius: 22px;
+      padding: 18px 18px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      box-shadow: 0 10px 24px rgba(81, 46, 48, 0.06);
+    }
+    .s2-card-icon {
+      width: 62px;
+      height: 62px;
+      border-radius: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      overflow: hidden;
+    }
+    .s2-card-name {
+      font-size: 32px;
+      font-weight: 700;
+      color: #2a1a1c;
+      line-height: 1.12;
+    }
+    .s2-card-price {
+      margin-top: 2px;
+      font-size: 30px;
+      font-weight: 600;
+      color: #512e30;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene-2-pick" data-width="1080" data-height="1920">
+    <div class="s2-bg" data-layout-ignore="true"></div>
+    <div id="s2-ambient" class="s2-ambient" data-layout-ignore="true"></div>
+
+    <div id="s2-stage" class="clip s2-stage" data-start="0" data-duration="4.35" data-track-index="0">
+      <div id="s2-content" style="width:100%;display:flex;flex-direction:column;gap:24px;">
+        <div id="s2-header" class="s2-header">
+          <p class="s2-kicker">No Account Needed</p>
+          <h2 class="s2-title">Order Form</h2>
+          <div class="s2-stepper">
+            <div class="s2-step s2-step-active">1. Pick</div>
+            <div class="s2-step">2. Style</div>
+            <div class="s2-step">3. Date</div>
+            <div class="s2-step">4. Track</div>
+          </div>
+        </div>
+
+        <div id="s2-hero" class="s2-hero-card">
+          <div class="s2-hero-top">
+            <div class="s2-mag-thumb" data-layout-ignore="true">
+              <div class="s2-mag-arch">
+                <svg width="48" height="48" viewBox="0 0 24 24" fill="#ffffff" aria-hidden="true">
+                  <path d="M12 21s-7.2-4.7-9.6-8.7C.5 9.1 2.1 5 5.8 5c2.2 0 3.7 1.2 4.6 2.5C11.3 6.2 12.8 5 15 5c3.7 0 5.3 4.1 3.4 7.3C16 16.3 12 21 12 21z" />
+                </svg>
+              </div>
+            </div>
+            <div style="min-width:0;flex:1;">
+              <span class="s2-badge">Main Product</span>
+              <h3 class="s2-hero-name">Magazine</h3>
+              <p class="s2-hero-meta">From <strong>৳200</strong> · A4 &amp; A5</p>
+            </div>
+          </div>
+          <div class="s2-cta-wrap">
+            <div id="s2-cta-btn" class="s2-cta-btn">Order Magazine →</div>
+            <div id="s2-tap-dot" class="s2-tap-dot" data-layout-ignore="true"></div>
+          </div>
+        </div>
+
+        <div class="s2-other-wrap">
+          <h3 id="s2-other-title" class="s2-other-title">Other personalised gifts</h3>
+          <div class="s2-grid">
+            <div id="s2-c1" class="s2-card">
+              <div class="s2-card-icon" style="background:#F2E9DC;" data-layout-ignore="true">
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#512e30" stroke-width="2" aria-hidden="true">
+                  <rect x="4" y="4" width="16" height="16" rx="2"></rect>
+                  <rect x="8" y="8" width="8" height="8" rx="1"></rect>
+                </svg>
+              </div>
+              <div>
+                <p class="s2-card-name">Frames</p>
+                <p class="s2-card-price">Custom sizes</p>
+              </div>
+            </div>
+
+            <div id="s2-c2" class="s2-card">
+              <div class="s2-card-icon" style="background:#FCE8E8;" data-layout-ignore="true">
+                <img src="assets/images/polaroid.png" alt="Polaroids" style="width:54px;height:54px;object-fit:contain;" />
+              </div>
+              <div>
+                <p class="s2-card-name">Polaroids</p>
+                <p class="s2-card-price">Classic prints</p>
+              </div>
+            </div>
+
+            <div id="s2-c3" class="s2-card">
+              <div class="s2-card-icon" style="background:#F8EED9;" data-layout-ignore="true">
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#512e30" stroke-width="2" aria-hidden="true">
+                  <path d="M9 18V5l12-2v13"></path>
+                  <circle cx="6" cy="18" r="3"></circle>
+                  <circle cx="18" cy="16" r="3"></circle>
+                </svg>
+              </div>
+              <div>
+                <p class="s2-card-name">Song Book</p>
+                <p class="s2-card-price">From ৳849</p>
+              </div>
+            </div>
+
+            <div id="s2-c4" class="s2-card">
+              <div class="s2-card-icon" style="background:#F3E9EC;" data-layout-ignore="true">
+                <img src="assets/images/film-strip.png" alt="Photo Strip" style="width:54px;height:54px;object-fit:contain;" />
+              </div>
+              <div>
+                <p class="s2-card-name">Photo Strip</p>
+                <p class="s2-card-price">Combo offers</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+
+    // Subtle audio-reactive ambient glow on beats inside Scene 2 (4.40s - 8.75s)
+    tl.fromTo("#s2-ambient", { scale: 0.96, opacity: 0.7 }, { scale: 1.08, opacity: 1, duration: 0.45, ease: "power2.out" }, 0.94);
+    tl.to("#s2-ambient", { scale: 0.98, opacity: 0.75, duration: 0.65, ease: "power1.inOut" }, 1.45);
+    tl.to("#s2-ambient", { scale: 1.06, opacity: 0.98, duration: 0.4, ease: "power2.out" }, 3.24);
+
+    // Header + featured Magazine hero card enter cleanly
+    tl.fromTo("#s2-header", { opacity: 0, y: 24 }, { opacity: 1, y: 0, duration: 0.36, ease: "expo.out" }, 0.04);
+    tl.fromTo("#s2-hero", { opacity: 0, y: 34, scale: 0.97 }, { opacity: 1, y: 0, scale: 1, duration: 0.48, ease: "expo.out" }, 0.22);
+    tl.fromTo("#s2-other-title", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.32, ease: "power4.out" }, 0.72);
+
+    // Sequential companion gift cards snapped to vol-12 beat grid (scene starts at 4.40s)
+    // beat-grid: card 1 at 5.34s (0.94s), card 2 at 6.00s (1.60s), card 3 at 6.56s (2.16s), card 4 at 7.09s (2.69s)
+    tl.fromTo("#s2-c1", { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.36, ease: "expo.out" }, 0.90);
+    tl.fromTo("#s2-c2", { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.36, ease: "expo.out" }, 1.45);
+    tl.fromTo("#s2-c3", { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.36, ease: "expo.out" }, 1.98);
+    tl.fromTo("#s2-c4", { opacity: 0, y: 26 }, { opacity: 1, y: 0, duration: 0.36, ease: "expo.out" }, 2.48);
+
+    // Simulated tap on "Order Magazine ->" aligned to 7.64s beat (3.24s local)
+    tl.set("#s2-tap-dot", { opacity: 0, scale: 0.5 }, 0);
+    tl.fromTo("#s2-tap-dot", { opacity: 0, scale: 0.55 }, { opacity: 0.95, scale: 1.0, duration: 0.14, ease: "power3.out" }, 3.18);
+    tl.to("#s2-cta-btn", { scale: 0.96, duration: 0.10, ease: "power2.inOut" }, 3.24);
+    tl.to("#s2-cta-btn", { scale: 1.0, duration: 0.16, ease: "power3.out" }, 3.34);
+    tl.to("#s2-tap-dot", { opacity: 0, scale: 1.45, duration: 0.24, ease: "power2.out" }, 3.34);
+
+    // beat-locked: 8.74s strong cue (4.34s local) — exit smoothly right before Scene 3 enters
+    tl.to("#s2-content", { opacity: 0, y: -30, duration: 0.24, ease: "power3.in" }, 4.06);
+
+    window.__timelines["scene-2-pick"] = tl;
+    tl.seek(0);
+  </script>
+</template>

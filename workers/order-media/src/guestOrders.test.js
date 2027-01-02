@@ -314,4 +314,350 @@ describe('guest multi-product order endpoint', () => {
     expect(order6.otherTotal).toBe(180)
     expect(order6.total).toBe(180 + 70)
   })
+
+  it('rejects guest order submission when a requested product is marked Stock Out in productStock', async () => {
+    const key = 'e'.repeat(32)
+    const now = new Date()
+    const date = minimumDeliveryDate({ area: 'inside', now })
+    const fetchMock = vi.fn(async (url) => {
+      const target = String(url)
+      if (target.endsWith(':runQuery')) {
+        return jsonResponse([
+          {
+            document: {
+              fields: {
+                group: { stringValue: 'giftCards' },
+                recordType: { stringValue: 'item' },
+                value: values({ id: 'gift-1', title: 'Gift Card', priceA4: 499, priceA3: 799, status: 'Available' }),
+              },
+            },
+          },
+        ])
+      }
+      if (target.includes('/contentData/productStock--singleton')) {
+        return jsonResponse({
+          fields: {
+            value: {
+              mapValue: {
+                fields: {
+                  products: {
+                    mapValue: {
+                      fields: {
+                        giftCards: values({ stockOut: true, note: 'Temporarily out of stock' }),
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        })
+      }
+      if (target.includes('/contentData/orderSettings--singleton')) {
+        return jsonResponse({ fields: { value: values({ insideDhakaCharge: 70, outsideDhakaCharge: 120 }) } })
+      }
+      if (target.includes('/contentData/')) return jsonResponse({ error: { status: 'NOT_FOUND' } }, 404)
+      throw new Error(`Unexpected fetch in test: ${target}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const req = new Request('https://worker.test/guest-orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        submissionKey: key,
+        customer: { name: 'Rina', instagram: 'rina.bd', whatsapp: '01712345678' },
+        delivery: { recipient: 'Rina', phone: '01712345678', address: 'Road 5', city: 'Dhaka', area: 'inside', date },
+        items: [{ type: 'gift-card', productId: 'gift-1', sizeId: 'a4', from: 'Rina', letter: 'Hello!', photos: [] }],
+      }),
+    })
+    const res = await handleGuestOrder(req, { FIREBASE_PROJECT_ID: 'test-project', MEDIA_BUCKET: { head: vi.fn() } }, {})
+    const body = await res.json()
+    expect(res.status).toBe(400)
+    expect(body.error).toMatch(/Gift Card is currently out of stock/i)
+  })
+
+  it('rejects guest order submission for an Inactive frame size even when choosing custom design', async () => {
+    const key = 'f'.repeat(32)
+    const photoId = '1'.repeat(32)
+    const now = new Date()
+    const date = minimumDeliveryDate({ area: 'inside', now })
+    const fetchMock = vi.fn(async (url, init) => {
+      const target = String(url)
+      if (target.endsWith(':runQuery')) {
+        const body = JSON.parse(String(init?.body || '{}'))
+        const group = body?.structuredQuery?.where?.fieldFilter?.value?.stringValue
+        if (group === 'frameProducts') {
+          return jsonResponse([
+            {
+              document: {
+                fields: {
+                  group: { stringValue: 'frameProducts' },
+                  recordType: { stringValue: 'item' },
+                  value: {
+                    mapValue: {
+                      fields: {
+                        id: { stringValue: 'f-small' },
+                        title: { stringValue: 'Small (6×8 in) Frame' },
+                        price: { integerValue: '699' },
+                        status: { stringValue: 'Inactive' },
+                        designs: {
+                          arrayValue: {
+                            values: [values({ id: 'd-small', name: 'Classic', image: 'https://img.test/d.jpg' })],
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          ])
+        }
+        return jsonResponse([])
+      }
+      if (target.includes('/contentData/products--frame')) {
+        return jsonResponse({ fields: { value: values({ id: 'frame', name: 'Frame', options: 'Small (6×8 in) | 699' }) } })
+      }
+      if (target.includes('/contentData/orderSettings--singleton')) {
+        return jsonResponse({ fields: { value: values({ insideDhakaCharge: 70, outsideDhakaCharge: 120 }) } })
+      }
+      if (target.includes('/contentData/')) return jsonResponse({ error: { status: 'NOT_FOUND' } }, 404)
+      throw new Error(`Unexpected fetch in test: ${target}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const env = {
+      FIREBASE_PROJECT_ID: 'test-project',
+      MEDIA_BUCKET: {
+        head: vi.fn(async () => ({ size: 1024, httpMetadata: { contentType: 'image/jpeg' } })),
+      },
+    }
+    const req = new Request('https://worker.test/guest-orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        submissionKey: key,
+        customer: { name: 'Rina', instagram: 'rina.bd', whatsapp: '01712345678' },
+        delivery: { recipient: 'Rina', phone: '01712345678', address: 'Road 5', city: 'Dhaka', area: 'inside', date },
+        items: [{
+          type: 'frame',
+          key: 'frame-config-1',
+          groupKey: 'frame-group',
+          optionId: 'Small (6×8 in)',
+          designId: 'custom',
+          quantity: 1,
+          photos: [{ id: photoId, name: 'photo.jpg', size: 1024, type: 'image/jpeg', storageKey: `manual-orders/${key}/${photoId}` }],
+        }],
+      }),
+    })
+    const res = await handleGuestOrder(req, env, {})
+    const body = await res.json()
+    expect(res.status).toBe(400)
+    expect(body.error).toMatch(/frame is currently out of stock/i)
+  })
+
+  it('enforces per-frame border colors on guest orders and allows frames without border colors', async () => {
+    const key = 'e'.repeat(32)
+    const photoId = '2'.repeat(32)
+    const now = new Date()
+    const date = minimumDeliveryDate({ area: 'inside', now })
+    const savedOrders = []
+    const fetchMock = vi.fn(async (url, init) => {
+      const target = String(url)
+      if (target.endsWith(':runQuery')) {
+        const body = JSON.parse(String(init?.body || '{}'))
+        const group = body?.structuredQuery?.where?.fieldFilter?.value?.stringValue
+        if (group === 'frameProducts') {
+          return jsonResponse([
+            {
+              document: {
+                fields: {
+                  group: { stringValue: 'frameProducts' },
+                  recordType: { stringValue: 'item' },
+                  value: {
+                    mapValue: {
+                      fields: {
+                        id: { stringValue: 'f-med' },
+                        title: { stringValue: 'Medium (8×10 in)' },
+                        price: { integerValue: '999' },
+                        status: { stringValue: 'Available' },
+                        borderColors: {
+                          arrayValue: {
+                            values: [
+                              values({ id: 'black', name: 'Black', hex: '#1C1917' }),
+                              values({ id: 'white', name: 'White', hex: '#FFFFFF' }),
+                            ],
+                          },
+                        },
+                        designs: {
+                          arrayValue: {
+                            values: [values({ id: 'd-med', name: 'Classic', image: 'https://img.test/d.jpg' })],
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            {
+              document: {
+                fields: {
+                  group: { stringValue: 'frameProducts' },
+                  recordType: { stringValue: 'item' },
+                  value: {
+                    mapValue: {
+                      fields: {
+                        id: { stringValue: 'f-small' },
+                        title: { stringValue: 'Small (6×8 in)' },
+                        price: { integerValue: '699' },
+                        status: { stringValue: 'Available' },
+                        borderColors: {
+                          arrayValue: {
+                            values: [values({ id: 'gold', name: 'Gold', hex: '#C9A24B' })],
+                          },
+                        },
+                        designs: {
+                          arrayValue: {
+                            values: [values({ id: 'd-small', name: 'Mini Gold', image: 'https://img.test/s.jpg' })],
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+            {
+              document: {
+                fields: {
+                  group: { stringValue: 'frameProducts' },
+                  recordType: { stringValue: 'item' },
+                  value: {
+                    mapValue: {
+                      fields: {
+                        id: { stringValue: 'f-large' },
+                        title: { stringValue: 'Large (12×16 in)' },
+                        price: { integerValue: '1499' },
+                        status: { stringValue: 'Available' },
+                        designs: {
+                          arrayValue: {
+                            values: [values({ id: 'd-large', name: 'Grand', image: 'https://img.test/l.jpg' })],
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          ])
+        }
+        return jsonResponse([])
+      }
+      if (target.includes('/contentData/products--frame')) {
+        return jsonResponse({
+          fields: {
+            value: values({
+              id: 'frame',
+              name: 'Frame',
+              options: 'Small (6×8 in) | 699\nMedium (8×10 in) | 999\nLarge (12×16 in) | 1499',
+            }),
+          },
+        })
+      }
+      if (target.includes('/contentData/orderSettings--singleton')) {
+        return jsonResponse({ fields: { value: values({ insideDhakaCharge: 70, outsideDhakaCharge: 120 }) } })
+      }
+      if (target.includes('/contentData/')) return jsonResponse({ error: { status: 'NOT_FOUND' } }, 404)
+      if (target.includes('/documents/orders?documentId=') && init?.method === 'POST') {
+        savedOrders.push(JSON.parse(String(init.body)))
+        return jsonResponse({ name: target })
+      }
+      throw new Error(`Unexpected fetch in test: ${target}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const env = {
+      FIREBASE_PROJECT_ID: 'test-project',
+      MEDIA_BUCKET: {
+        head: vi.fn(async () => ({ size: 1024, httpMetadata: { contentType: 'image/jpeg' } })),
+      },
+    }
+    const baseItem = {
+      type: 'frame',
+      key: 'frame-config-1',
+      groupKey: 'frame-group',
+      optionId: 'Medium (8×10 in)',
+      designId: 'd-med',
+      quantity: 1,
+      photos: [{ id: photoId, name: 'photo.jpg', size: 1024, type: 'image/jpeg', storageKey: `manual-orders/${key}/${photoId}` }],
+    }
+
+    // 1. Missing border color on f-med fails
+    const missingReq = new Request('https://worker.test/guest-orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        submissionKey: key,
+        customer: { name: 'Rina', instagram: 'rina.bd', whatsapp: '01712345678' },
+        delivery: { recipient: 'Rina', phone: '01712345678', address: 'Road 5', city: 'Dhaka', area: 'inside', date },
+        items: [baseItem],
+      }),
+    })
+    const missingRes = await handleGuestOrder(missingReq, env, {})
+    expect(missingRes.status).toBe(400)
+    expect((await missingRes.json()).error).toMatch(/border color/i)
+
+    // 2. Picking a border color from a DIFFERENT frame (gold belongs to f-small, not f-med) fails
+    const wrongColorReq = new Request('https://worker.test/guest-orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        submissionKey: key,
+        customer: { name: 'Rina', instagram: 'rina.bd', whatsapp: '01712345678' },
+        delivery: { recipient: 'Rina', phone: '01712345678', address: 'Road 5', city: 'Dhaka', area: 'inside', date },
+        items: [{ ...baseItem, borderColorId: 'gold' }],
+      }),
+    })
+    const wrongColorRes = await handleGuestOrder(wrongColorReq, env, {})
+    expect(wrongColorRes.status).toBe(400)
+    expect((await wrongColorRes.json()).error).toMatch(/border color/i)
+
+    // 3. Picking f-med's own border color (black) + f-large (which has no border colors) succeeds
+    const validReq = new Request('https://worker.test/guest-orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        submissionKey: key,
+        customer: { name: 'Rina', instagram: 'rina.bd', whatsapp: '01712345678' },
+        delivery: { recipient: 'Rina', phone: '01712345678', address: 'Road 5', city: 'Dhaka', area: 'inside', date },
+        items: [
+          { ...baseItem, borderColorId: 'black' },
+          {
+            type: 'frame',
+            key: 'frame-config-2',
+            groupKey: 'frame-group-2',
+            optionId: 'Large (12×16 in)',
+            designId: 'd-large',
+            quantity: 1,
+            photos: [{ id: photoId, name: 'photo.jpg', size: 1024, type: 'image/jpeg', storageKey: `manual-orders/${key}/${photoId}` }],
+          },
+        ],
+      }),
+    })
+    const validRes = await handleGuestOrder(validReq, env, {})
+    const validBody = await validRes.json()
+    expect(validRes.status).toBe(201)
+    expect(savedOrders).toHaveLength(1)
+    const [medItem, largeItem] = validBody.order.items
+    expect(medItem.optionLabel).toContain('Black border')
+    expect(medItem.meta.borderColor).toBe('Black')
+    expect(medItem.meta.borderColorId).toBe('black')
+    expect(medItem.meta.borderColorHex).toBe('#1C1917')
+    expect(medItem.details).toEqual(expect.arrayContaining([{ label: 'Border color', value: 'Black' }]))
+    expect(largeItem.meta.borderColor).toBeUndefined()
+    expect(largeItem.optionLabel).not.toContain('border')
+  })
 })

@@ -3,14 +3,19 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Check, CheckCircle2, ChevronDown, ImagePlus, Maximize2, Plus, ShoppingBag, Trash2, X } from 'lucide-react'
 import Container from '../../shared/ui/Container'
 import Button from '../../shared/ui/Button'
+import DesignThumbImage from '../../shared/ui/DesignThumbImage'
 import useAsync from '../../shared/hooks/useAsync'
+import useProductStock from '../../shared/hooks/useProductStock'
 import useDeliveryCharges from '../../shared/hooks/useDeliveryCharges'
 import useDeliveryPhoneAutofill from '../../shared/hooks/useDeliveryPhoneAutofill'
-import { getFrameProduct, getProduct, ordersApi } from '../../shared/services/contentService'
+import { StockOutOrderBlock } from '../../shared/ui/StockOutNotice'
+import { isItemInactive } from '../../shared/utils/productStock'
+import { getFrameProduct, getFrameProducts, getProduct, ordersApi } from '../../shared/services/contentService'
 import { useAuth } from '../../shared/context/AuthContext'
 import { useCart } from '../../shared/context/CartContext'
 import { buildOrder } from '../../shared/utils/orders'
 import { parseOptions } from '../../shared/utils/options'
+import { borderColorsForFrameSize, findFrameBorderColor, parseFrameBorderColors } from '../../shared/utils/frameSizeMapping'
 import InvoiceButton from '../../shared/invoice/InvoiceButton'
 import OrderConfirmationNotes from '../../shared/ui/OrderConfirmationNotes'
 import { formatPrice } from '../../shared/utils/format'
@@ -43,16 +48,31 @@ function DesignPreview({ design, onClose }) {
   </div>
 }
 
-// One frame of the order: its own design and its own photos.
-function FramePiece({ pieceKey, index, total, designs, designId, quantity, onQuantity, photos, errors = {}, onDesign, onPhotos, onRemovePhoto, onRemove, onPreview }) {
+// One frame of the order: its own design, border color, and photos.
+function FramePiece({ pieceKey, index, total, designs, designId, borderColors = [], borderColorId = '', onBorderColor, quantity, onQuantity, photos, errors = {}, onDesign, onPhotos, onRemovePhoto, onRemove, onPreview }) {
   const input = useRef(null)
-  const hasError = Boolean(errors.quantity || errors.design || errors.photos)
+  const hasError = Boolean(errors.quantity || errors.borderColor || errors.design || errors.photos)
   return <section id={`frame-piece-${pieceKey}`} className={`min-w-0 max-w-full scroll-mt-24 rounded-2xl border p-4 sm:p-5 ${hasError ? 'border-red-300 bg-red-50/30' : 'border-sand bg-[#fffefa]'}`} aria-label={`Frame ${index + 1}`}>
     <div className="flex items-center justify-between gap-3">
       <h3 className="font-serif text-xl">{total > 1 ? `Frame #${index + 1}` : 'Your frame'}</h3>
       {total > 1 && <button type="button" onClick={onRemove} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-red-600 hover:bg-red-50"><Trash2 size={14} /> Remove setup</button>}
     </div>
     {onQuantity && <label className="mt-3 block max-w-xs text-sm font-medium">Quantity of this design<input id={`frame-quantity-${pieceKey}`} type="number" min="1" max={MAX_FRAMES} value={quantity} aria-invalid={Boolean(errors.quantity)} onChange={(event) => onQuantity(event.target.value)} className={`${inputClass} mt-1 ${errors.quantity ? 'border-red-500' : ''}`} />{errors.quantity ? <span className="mt-1 block text-xs text-red-600">{errors.quantity}</span> : <span className="mt-1 block text-xs text-ink/50">Repeats this design and photo group.</span>}</label>}
+
+    {borderColors.length > 0 && <div className="mt-4 min-w-0">
+      <p className="text-sm font-semibold">Choose border color <span className="text-red-600">*</span></p>
+      <div id={`frame-border-${pieceKey}`} tabIndex={-1} role="radiogroup" aria-label={`Border color for frame ${index + 1}`} className={`mt-2 flex flex-wrap gap-2 rounded-lg ${errors.borderColor ? 'outline outline-1 outline-red-400 outline-offset-2' : ''}`}>
+        {borderColors.map((color) => {
+          const selected = color.id === borderColorId
+          return <button key={color.id} type="button" role="radio" aria-checked={selected} onClick={() => onBorderColor(color.id)} className={`inline-flex min-h-10 items-center gap-2 rounded-xl border-2 px-3.5 py-2 text-sm font-medium transition ${selected ? 'border-brand bg-cream text-brand shadow-xs' : 'border-sand bg-white text-ink hover:border-brand/40'}`}>
+            <span aria-hidden="true" className="size-4 shrink-0 rounded-full border border-black/15 shadow-xs" style={{ backgroundColor: color.hex }} />
+            <span>{color.name}</span>
+            {selected && <Check size={14} className="shrink-0 text-brand" />}
+          </button>
+        })}
+      </div>
+      {errors.borderColor && <p className="mt-1.5 text-xs text-red-600">{errors.borderColor}</p>}
+    </div>}
 
     {<div className="mt-4 min-w-0 max-w-full">
       <p className="text-sm font-semibold">Choose one design for this frame <span className="text-red-600">*</span></p>
@@ -62,7 +82,7 @@ function FramePiece({ pieceKey, index, total, designs, designId, quantity, onQua
           const selected = design.id === designId
           return <div key={design.id} className={`relative min-w-0 overflow-hidden rounded-lg border-2 bg-white ${selected ? 'border-brand shadow-sm' : 'border-sand'}`}>
             <button type="button" role="radio" aria-checked={selected} aria-label={design.name || 'Design'} onClick={() => onDesign(design.id)} className="block w-full min-w-0 text-left">
-              <img src={design.image} alt={design.name || 'Frame design'} loading="lazy" className="aspect-square w-full object-cover" />
+              <DesignThumbImage src={design.image} alt={design.name || 'Frame design'} width={80} height={80} wrapperClassName="aspect-square w-full" className="size-full object-cover" />
               {design.name && <span className="block truncate px-1 py-1 text-[10px] font-medium">{design.name}</span>}
             </button>
             {selected && <span className="pointer-events-none absolute left-1.5 top-1.5 grid size-5 place-items-center rounded-full bg-brand text-white"><Check size={12} /></span>}
@@ -100,21 +120,26 @@ export default function FrameOrderPage() {
   const { user } = useAuth()
   const { tryAutofill } = useDeliveryPhoneAutofill(user?.uid)
   const { data: legacyProduct, loading: legacyLoading } = useAsync(() => frameId ? Promise.resolve(null) : getProduct('frame'), [frameId])
+  const { data: legacyFrameProducts } = useAsync(() => frameId ? Promise.resolve([]) : getFrameProducts(), [frameId])
   const { data: frame, loading: frameLoading } = useAsync(() => frameId ? getFrameProduct(frameId) : Promise.resolve(null), [frameId])
+  const { loading: stockLoading, isStockOut, noteFor } = useProductStock()
   const product = frame ? { id: frame.id, name: frame.title, image: frame.image } : legacyProduct
   const options = frame ? [{ id: frame.id, label: frame.title, price: Number(frame.price), mrp: Number(frame.mrp) || 0 }] : parseOptions(product?.options)
   const option = frame ? options[0] : options.find((entry) => entry.id === params.get('size')) ?? options[0]
+  const borderColors = frame
+    ? parseFrameBorderColors(frame.borderColors)
+    : borderColorsForFrameSize(legacyFrameProducts ?? [], option?.id || '', options)
   const designs = (Array.isArray(frame?.designs) ? frame.designs : []).filter((design) => design?.id && design.image)
   const qtyValue = Number(params.get('qty'))
   const qty = Number.isInteger(qtyValue) ? Math.min(MAX_FRAMES, Math.max(1, qtyValue)) : 1
   const cartMode = params.get('mode') === 'cart'
-  // Each frame of a frame product is its own piece (own design, own photos). The old size-based product keeps one piece with a quantity.
+  // Each frame of a frame product is its own piece (own design, border color, and photos). The old size-based product keeps one piece with a quantity.
   const perPiece = Boolean(frame)
   const [customer, setCustomer] = useState({ name: '', phone: '', instagram: '', address: '' })
   const [deliveryArea, setDeliveryArea] = useState('')
   const [customerErrors, setCustomerErrors] = useState({})
   const [step, setStep] = useState(1)
-  const [pieces, setPieces] = useState(() => [{ key: newKey(), designId: '', quantity: qty }])
+  const [pieces, setPieces] = useState(() => [{ key: newKey(), designId: '', borderColorId: '', quantity: qty }])
   const [pieceErrors, setPieceErrors] = useState({})
   const [preview, setPreview] = useState(null)
   const [placing, setPlacing] = useState(false)
@@ -128,13 +153,15 @@ export default function FrameOrderPage() {
     if (placedOrder) window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [placedOrder])
 
-  if (legacyLoading || frameLoading) return <p className="py-32 text-center text-ink/60">Loading frame order…</p>
+  if (legacyLoading || frameLoading || stockLoading) return <p className="py-32 text-center text-ink/60">Loading frame order…</p>
+  if ((isStockOut('frames') || isItemInactive(frame) || isItemInactive(legacyProduct)) && !placedOrder) return <StockOutOrderBlock productName={frame?.title || 'Frames'} note={noteFor('frames')} backTo="/frame" backLabel="Back to Frames" />
   if (!product || !option) return <div className="py-24 text-center">Frame size is unavailable. <Link className="text-brand underline" to="/frame">Choose a frame size</Link></div>
 
   const designOf = (piece) => piece.designId === CUSTOM_DESIGN.id ? CUSTOM_DESIGN : designs.find((design) => design.id === piece.designId) ?? null
+  const borderColorOf = (piece) => findFrameBorderColor(borderColors, piece.borderColorId)
   const count = perPiece ? pieces.reduce((sum, piece) => sum + (Number(piece.quantity) || 0), 0) : qty
 
-  const addPiece = () => setPieces((current) => current.length < MAX_FRAMES ? [...current, { key: newKey(), designId: '', quantity: 1 }] : current)
+  const addPiece = () => setPieces((current) => current.length < MAX_FRAMES ? [...current, { key: newKey(), designId: '', borderColorId: '', quantity: 1 }] : current)
   const updateQuantity = (piece, value) => setPieces((current) => current.map((entry) => entry.key === piece.key ? { ...entry, quantity: value } : entry))
   const removePiece = (piece) => {
     photoStore.list(photoKeyOf(piece)).forEach((photo) => photoStore.remove(photoKeyOf(piece), photo.id))
@@ -143,6 +170,10 @@ export default function FrameOrderPage() {
   const chooseDesign = (piece, designId) => {
     setPieces((current) => current.map((entry) => (entry.key === piece.key ? { ...entry, designId } : entry)))
     setPieceErrors((current) => ({ ...current, [piece.key]: { ...current[piece.key], design: '' } }))
+  }
+  const chooseBorderColor = (piece, borderColorId) => {
+    setPieces((current) => current.map((entry) => (entry.key === piece.key ? { ...entry, borderColorId } : entry)))
+    setPieceErrors((current) => ({ ...current, [piece.key]: { ...current[piece.key], borderColor: '' } }))
   }
   const addPhotos = (piece, files) => {
     if (!files.length) return
@@ -181,6 +212,7 @@ export default function FrameOrderPage() {
     pieces.forEach((piece) => {
       problems[piece.key] = {
         quantity: perPiece && (!Number.isInteger(Number(piece.quantity)) || Number(piece.quantity) < 1) ? 'Enter a quantity of at least 1.' : '',
+        borderColor: borderColors.length > 0 && !borderColorOf(piece) ? 'Choose a border color for this frame.' : '',
         design: !piece.designId ? 'Choose a design for this frame.' : '',
         photos: !photoStore.list(photoKeyOf(piece)).length ? 'Upload at least one photo for this design.' : '',
       }
@@ -193,12 +225,12 @@ export default function FrameOrderPage() {
       }
       return
     }
-    const firstInvalid = pieces.find((piece) => problems[piece.key]?.quantity || problems[piece.key]?.design || problems[piece.key]?.photos)
+    const firstInvalid = pieces.find((piece) => problems[piece.key]?.quantity || problems[piece.key]?.borderColor || problems[piece.key]?.design || problems[piece.key]?.photos)
     if (firstInvalid) {
       setError('')
       setPieceErrors(problems)
       const fields = problems[firstInvalid.key]
-      const targetId = fields.quantity ? `frame-quantity-${firstInvalid.key}` : fields.design ? `frame-design-${firstInvalid.key}` : `frame-photos-${firstInvalid.key}`
+      const targetId = fields.quantity ? `frame-quantity-${firstInvalid.key}` : fields.borderColor ? `frame-border-${firstInvalid.key}` : fields.design ? `frame-design-${firstInvalid.key}` : `frame-photos-${firstInvalid.key}`
       window.requestAnimationFrame(() => {
         const target = document.getElementById(targetId)
         target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
@@ -221,6 +253,7 @@ export default function FrameOrderPage() {
     pieces.forEach((piece) => {
       problems[piece.key] = {
         quantity: perPiece && (!Number.isInteger(Number(piece.quantity)) || Number(piece.quantity) < 1) ? 'Enter a quantity of at least 1.' : '',
+        borderColor: borderColors.length > 0 && !borderColorOf(piece) ? 'Choose a border color for this frame.' : '',
         design: !piece.designId ? 'Choose a design for this frame.' : '',
         photos: !photoStore.list(photoKeyOf(piece)).length ? 'Upload at least one photo for this design.' : '',
       }
@@ -235,12 +268,12 @@ export default function FrameOrderPage() {
     }
     setPieceErrors(problems)
     setCustomerErrors(contactProblems)
-    const firstInvalidPiece = pieces.find((piece) => problems[piece.key]?.quantity || problems[piece.key]?.design || problems[piece.key]?.photos)
+    const firstInvalidPiece = pieces.find((piece) => problems[piece.key]?.quantity || problems[piece.key]?.borderColor || problems[piece.key]?.design || problems[piece.key]?.photos)
     if (firstInvalidPiece || Object.values(contactProblems).some(Boolean)) {
       setError('')
       window.requestAnimationFrame(() => {
         const fields = firstInvalidPiece ? problems[firstInvalidPiece.key] : null
-        const targetId = firstInvalidPiece ? fields.quantity ? `frame-quantity-${firstInvalidPiece.key}` : fields.design ? `frame-design-${firstInvalidPiece.key}` : `frame-photos-${firstInvalidPiece.key}` : contactProblems.name ? 'frame-customer-name' : contactProblems.phone ? 'frame-customer-phone' : contactProblems.instagram ? 'frame-customer-instagram' : contactProblems.address ? 'frame-customer-address' : 'frame-delivery-area'
+        const targetId = firstInvalidPiece ? fields.quantity ? `frame-quantity-${firstInvalidPiece.key}` : fields.borderColor ? `frame-border-${firstInvalidPiece.key}` : fields.design ? `frame-design-${firstInvalidPiece.key}` : `frame-photos-${firstInvalidPiece.key}` : contactProblems.name ? 'frame-customer-name' : contactProblems.phone ? 'frame-customer-phone' : contactProblems.instagram ? 'frame-customer-instagram' : contactProblems.address ? 'frame-customer-address' : 'frame-delivery-area'
         const target = document.getElementById(targetId)
         target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
         target?.focus({ preventScroll: true })
@@ -253,12 +286,24 @@ export default function FrameOrderPage() {
       const items = pieces.map((piece, index) => {
         const saved = photoStore.list(photoKeyOf(piece))
         const design = designOf(piece)
+        const borderColor = borderColorOf(piece)
+        const optionParts = [
+          option.label,
+          borderColor ? `${borderColor.name} border` : '',
+          design?.id === CUSTOM_DESIGN.id ? 'Own design' : (design?.name || ''),
+        ].filter(Boolean)
         return {
           kind: frame ? 'frame' : 'product', id: frame?.id ?? product.id, name: product.name, image: design?.image || product.image,
           ...(frame ? { type: 'frame', optionId: frame.id } : {}),
-          optionLabel: design?.id === CUSTOM_DESIGN.id ? `${option.label} · Own design` : design?.name ? `${option.label} · ${design.name}` : option.label, price: option.price, mrp: option.mrp, qty: perPiece ? Number(piece.quantity) || 1 : qty,
+          optionLabel: optionParts.join(' · '), price: option.price, mrp: option.mrp, qty: perPiece ? Number(piece.quantity) || 1 : qty,
           ...(design ? { design: { id: design.id, name: design.name || '', image: design.image || '', custom: design.id === CUSTOM_DESIGN.id } } : {}),
-          meta: { cartConfigId: newKey(), ...(pieces.length > 1 ? { piece: index + 1, pieces: pieces.length } : {}), ...(perPiece ? { frameQuantity: Number(piece.quantity) || 1 } : {}) },
+          ...(borderColor ? { details: [{ label: 'Border color', value: borderColor.name }] } : {}),
+          meta: {
+            cartConfigId: newKey(),
+            ...(pieces.length > 1 ? { piece: index + 1, pieces: pieces.length } : {}),
+            ...(perPiece ? { frameQuantity: Number(piece.quantity) || 1 } : {}),
+            ...(borderColor ? { borderColor: borderColor.name, borderColorId: borderColor.id, borderColorHex: borderColor.hex } : {}),
+          },
           photos: {
             count: saved.length,
             files: saved.map((photo) => ({ id: photo.id, name: photo.name, size: photo.size, type: photo.type, storageKey: photo.storageKey })),
@@ -306,7 +351,7 @@ export default function FrameOrderPage() {
             {perPiece && <div className="flex items-start justify-between gap-3 rounded-xl bg-cream px-3 py-3 sm:px-4"><div className="min-w-0"><p className="font-semibold">{count} frame{count === 1 ? '' : 's'} total</p><p className="mt-0.5 text-xs leading-4 text-ink/60">Set a quantity to repeat a design, or add another design.</p></div><p className="shrink-0 whitespace-nowrap font-semibold text-brand">{formatPrice(unit * count)}</p></div>}
 
             {pieces.map((piece, index) => <FramePiece
-              key={piece.key} pieceKey={piece.key} index={index} total={pieces.length} designs={designs} designId={piece.designId} quantity={piece.quantity}
+              key={piece.key} pieceKey={piece.key} index={index} total={pieces.length} designs={designs} designId={piece.designId} borderColors={borderColors} borderColorId={piece.borderColorId} onBorderColor={(id) => chooseBorderColor(piece, id)} quantity={piece.quantity}
               photos={photoStore.list(photoKeyOf(piece))} errors={pieceErrors[piece.key]}
               onQuantity={perPiece ? (value) => { updateQuantity(piece, value); setPieceErrors((current) => ({ ...current, [piece.key]: { ...current[piece.key], quantity: '' } })) } : undefined}
               onDesign={(id) => chooseDesign(piece, id)} onPhotos={(files) => addPhotos(piece, files)} onRemovePhoto={(id) => removePhoto(piece, id)}
@@ -334,9 +379,10 @@ export default function FrameOrderPage() {
             <ul className="mt-5 divide-y divide-sand border-b border-sand">
               {pieces.map((piece, index) => {
                 const design = designOf(piece)
+                const borderColor = borderColorOf(piece)
                 return <li key={piece.key} className="flex items-center gap-3 py-3 first:pt-0">
-                  <div className="size-16 shrink-0 overflow-hidden rounded-xl bg-cream"><img src={design?.image || product.image} alt={design?.name || product.name} className="size-full object-cover" /></div>
-                  <div className="min-w-0 flex-1"><p className="font-semibold">{product.name}{pieces.length > 1 ? ` #${index + 1}` : ''}{perPiece ? ` · Qty ${piece.quantity}` : ''}</p><p className="mt-1 truncate text-sm text-ink/60">{design?.name || 'Choose a design'} · {photoStore.list(photoKeyOf(piece)).length} photo{photoStore.list(photoKeyOf(piece)).length === 1 ? '' : 's'}</p></div>
+                  <div className="size-16 shrink-0 overflow-hidden rounded-xl bg-cream"><DesignThumbImage src={design?.image || product.image} alt={design?.name || product.name} width={64} height={64} wrapperClassName="size-full" className="size-full object-cover" /></div>
+                  <div className="min-w-0 flex-1"><p className="font-semibold">{product.name}{pieces.length > 1 ? ` #${index + 1}` : ''}{perPiece ? ` · Qty ${piece.quantity}` : ''}</p><p className="mt-1 truncate text-sm text-ink/60">{[borderColor ? `${borderColor.name} border` : '', design?.name || 'Choose a design', `${photoStore.list(photoKeyOf(piece)).length} photo${photoStore.list(photoKeyOf(piece)).length === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</p></div>
                   <p className="font-semibold">{formatPrice(unit * (perPiece ? Number(piece.quantity || 0) : qty))}</p>
                 </li>
               })}

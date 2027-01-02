@@ -5,10 +5,11 @@ import { MemoryRouter } from 'react-router-dom'
 import CartPage from './CartPage'
 import { CartProvider } from '../../shared/context/CartContext'
 import { SettingsProvider } from '../../shared/context/SettingsContext'
-import { ordersApi } from '../../shared/services/contentService'
+import { getProductStock, ordersApi } from '../../shared/services/contentService'
 
 vi.mock('../../shared/services/contentService', () => ({
   getOrderSettings: vi.fn(async () => ({ insideDhakaCharge: 70, outsideDhakaCharge: 120 })),
+  getProductStock: vi.fn(async () => ({})),
   getMagazines: vi.fn(async () => []),
   getSongBooks: vi.fn(async () => []),
   getSettings: vi.fn(async () => ({})),
@@ -48,6 +49,7 @@ const renderCart = (initialItems) => {
 beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
+  vi.mocked(getProductStock).mockResolvedValue({})
 })
 
 afterEach(() => {
@@ -110,5 +112,43 @@ describe('CartPage delivery charge calculation', () => {
     expect(placedArg.deliveryCharge).toBe(120)
     expect(placedArg.total).toBe(819)
     expect(placedArg.deliveryInfo).toMatchObject({ location: 'outside', locationLabel: 'Outside Dhaka' })
+  })
+
+  it('blocks checkout when a cart item has been marked Stock Out until the item is removed', async () => {
+    vi.mocked(getProductStock).mockResolvedValue({
+      frames: { stockOut: true, note: 'Frames restocking soon' },
+    })
+    const user = userEvent.setup()
+    renderCart([
+      {
+        key: 'frame|mini|mini|',
+        kind: 'frame',
+        id: 'mini',
+        name: 'Mini Size Frame',
+        optionId: 'mini',
+        optionLabel: 'Mini Size Frame',
+        price: 180,
+        mrp: 0,
+        qty: 1,
+      },
+      {
+        key: 'gift-card|gift-1|a4|',
+        kind: 'gift-card',
+        id: 'gift-1',
+        name: 'Gift Card',
+        optionId: 'a4',
+        optionLabel: 'A4',
+        price: 499,
+        mrp: 0,
+        qty: 1,
+      },
+    ])
+
+    expect(await screen.findByText(/Stock Out item in your cart/i)).toBeInTheDocument()
+    const blockedBtn = screen.getByRole('button', { name: /Remove Stock Out items to order/i })
+    expect(blockedBtn).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Remove Mini Size Frame' }))
+    expect(await screen.findByRole('button', { name: /Place order/i })).not.toBeDisabled()
   })
 })

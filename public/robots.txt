@@ -1,0 +1,11 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /admin/
+Disallow: /cart
+Disallow: /account
+Disallow: /advance-payment
+Disallow: /submit-payment
+Disallow: /mix-magazine
+
+Sitemap: https://pittybloomofficials.web.app/sitemap.xml

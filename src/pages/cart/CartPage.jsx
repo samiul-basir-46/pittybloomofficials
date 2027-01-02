@@ -9,6 +9,10 @@ import { useCart } from '../../shared/context/CartContext'
 import { useSettings } from '../../shared/context/SettingsContext'
 import useAsync from '../../shared/hooks/useAsync'
 import useDeliveryCharges from '../../shared/hooks/useDeliveryCharges'
+import useProductStock from '../../shared/hooks/useProductStock'
+import { StockOutBadge, StockOutBanner } from '../../shared/ui/StockOutNotice'
+import { isItemInactive, stockKeyForCartItem } from '../../shared/utils/productStock'
+import * as contentService from '../../shared/services/contentService'
 import { customerProfileApi, getMagazines, getSongBooks, ordersApi } from '../../shared/services/contentService'
 import { cleanInstagram, instagramProblem } from '../order/lib/validation'
 import { savedDrafts } from '../order/lib/savedDrafts'
@@ -143,21 +147,25 @@ function SavedDrafts({ drafts, magazines, songBooks, onRemove }) {
   )
 }
 
-function Line({ item }) {
+function Line({ item, stockOut = false, stockNote = '' }) {
   const { setQty, remove } = useCart()
   const isCustomOrder = item.kind === 'magazine' || item.kind === 'song-book'
   const baseOrderUrl = item.kind === 'song-book' ? `/song-books/${item.id}/order` : `/magazines/${item.id}/order`
   const resumeOrderUrl = `${baseOrderUrl}?mode=cart${item.meta?.draftId ? `&draft=${encodeURIComponent(item.meta.draftId)}&step=${item.meta.draftStep || 1}` : ''}&cartItemKey=${encodeURIComponent(item.key)}${item.meta?.draftId ? '' : item.kind === 'magazine' ? `&size=${encodeURIComponent(item.optionId)}` : `&pages=${encodeURIComponent(item.meta?.pages || 12)}`}`
   return (
-    <li className="flex gap-4 border-b border-sand p-4 last:border-0 sm:p-5">
-      <Link to={item.to || '/'} className="size-20 shrink-0 overflow-hidden rounded-xl bg-sand sm:size-24">
-        <SmartImage src={item.image} alt={item.name} />
+    <li className={`flex gap-4 border-b border-sand p-4 last:border-0 sm:p-5 ${stockOut ? 'bg-red-50/40' : ''}`}>
+      <Link to={item.to || '/'} className="relative size-20 shrink-0 overflow-hidden rounded-xl bg-sand sm:size-24">
+        <SmartImage src={item.image} alt={item.name} className={stockOut ? 'opacity-70 grayscale' : ''} />
       </Link>
       <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <Link to={item.to || '/'} className="block truncate font-semibold hover:text-brand">
-            {item.name}
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link to={item.to || '/'} className="block truncate font-semibold hover:text-brand">
+              {item.name}
+            </Link>
+            {stockOut && <StockOutBadge compact />}
+          </div>
+          {stockOut && <p className="mt-1 text-xs font-medium text-red-700">{stockNote || 'Currently out of stock. Remove this item to place your order.'}</p>}
           <p className="text-sm text-ink/60">{item.kind === 'addon' ? 'Add-on product' : item.optionLabel}</p>
           {item.note && <p className="mt-1 line-clamp-2 text-xs italic text-ink/50">“{item.note}”</p>}
           {isCustomOrder && item.details?.length > 0 && <p className="mt-1 line-clamp-2 text-xs text-ink/60">{item.details.map((detail) => `${detail.label}: ${detail.value}`).join(' · ')}</p>}
@@ -190,6 +198,7 @@ function Line({ item }) {
 
 export default function CartPage() {
   const deliverySettings = useDeliveryCharges()
+  const { isStockOut, noteFor } = useProductStock()
   const { items, subtotal, savings, count, clear } = useCart()
   const { settings } = useSettings()
   const { user } = useAuth()
@@ -200,6 +209,22 @@ export default function CartPage() {
   const drafts = useAsync(savedDrafts.list, [user?.uid])
   const magazines = useAsync(getMagazines)
   const songBooks = useAsync(getSongBooks)
+  const inactiveItemIds = useAsync(async () => {
+    const safe = (fn) => (typeof fn === 'function' ? fn().catch(() => []) : Promise.resolve([]))
+    const [frames, polaroids, miniMagazines, giftCards, wishCards, products] = await Promise.all([
+      safe(contentService.getFrameProducts),
+      safe(contentService.getPolaroidProducts),
+      safe(contentService.getMiniMagazines),
+      safe(contentService.getGiftCards),
+      safe(contentService.getWishCards),
+      safe(contentService.getProducts),
+    ])
+    const ids = new Set()
+    for (const entry of [...frames, ...polaroids, ...miniMagazines, ...giftCards, ...wishCards, ...products]) {
+      if (isItemInactive(entry) && entry.id) ids.add(String(entry.id))
+    }
+    return ids
+  })
   const profile = useAsync(() => customerProfileApi.get(user?.uid), [user?.uid])
   const ownOrdersQuery = useAsync(() => (user?.uid && ordersApi?.mine ? ordersApi.mine(user.uid).catch(() => []) : Promise.resolve([])), [user?.uid])
   const ownOrders = ownOrdersQuery.data ?? []
@@ -214,6 +239,16 @@ export default function CartPage() {
     }
   }
   const [placed, setPlaced] = useState(null)
+  const isCartItemUnavailable = (item) => {
+    if (isStockOut(stockKeyForCartItem(item))) return true
+    const id = String(item?.id ?? '')
+    if (!id) return false
+    if (item.kind === 'magazine') return isItemInactive((magazines.data ?? []).find((entry) => entry.id === id))
+    if (item.kind === 'song-book') return isItemInactive((songBooks.data ?? []).find((entry) => entry.id === id))
+    return Boolean(inactiveItemIds.data?.has?.(id))
+  }
+  const stockOutItems = items.filter(isCartItemUnavailable)
+  const hasStockOutItems = stockOutItems.length > 0
   const incompleteOrder = items.find((item) => ['magazine', 'song-book'].includes(item.kind) && !item.meta?.cartDelivery)
   const hasIncompleteMagazine = Boolean(incompleteOrder)
   const [checkoutOpen, setCheckoutOpen] = useState(() => search.get('checkout') === '1' && !hasIncompleteMagazine)
@@ -282,6 +317,10 @@ export default function CartPage() {
   const placeOrder = async (e) => {
     e.preventDefault()
     if (submitting.current || items.length === 0) return
+    if (hasStockOutItems) {
+      setSubmitError(`${stockOutItems.map((item) => item.name).join(', ')} is currently out of stock. Please remove it from your cart to place your order.`)
+      return
+    }
     if (hasIncompleteMagazine) {
       beginCheckout()
       return
@@ -326,6 +365,10 @@ export default function CartPage() {
     submitting.current = false
   }
   const beginCheckout = () => {
+    if (hasStockOutItems) {
+      setSubmitError(`${stockOutItems.map((item) => item.name).join(', ')} is currently out of stock. Please remove it from your cart to continue.`)
+      return
+    }
     if (hasIncompleteMagazine) {
       const draftParams = incompleteOrder.meta?.draftId
         ? `&draft=${encodeURIComponent(incompleteOrder.meta.draftId)}&step=${incompleteOrder.meta.draftStep || 1}`
@@ -353,10 +396,19 @@ export default function CartPage() {
         ) : (
           <div className="mt-8 grid items-start gap-8 lg:grid-cols-[1.5fr_1fr]">
             <div className="min-w-0">
+              {hasStockOutItems && (
+                <StockOutBanner
+                  title="Stock Out item in your cart"
+                  note={`${stockOutItems.map((item) => item.name).join(', ')} is currently out of stock. Remove it to continue placing your order.`}
+                  className="mb-4"
+                />
+              )}
               <ul className="overflow-hidden rounded-2xl border border-sand bg-white shadow-sm">
-                {items.map((i) => (
-                  <Line key={i.key} item={i} />
-                ))}
+                {items.map((i) => {
+                  const stockKey = stockKeyForCartItem(i)
+                  const stockOut = isCartItemUnavailable(i)
+                  return <Line key={i.key} item={i} stockOut={stockOut} stockNote={stockOut ? noteFor(stockKey) : ''} />
+                })}
               </ul>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <Link to="/magazines" className="text-sm font-medium text-brand hover:underline">
@@ -406,12 +458,12 @@ export default function CartPage() {
                 <textarea className={inputClass} rows={3} placeholder="Delivery address" required value={customer.address} onChange={set('address')} />
                 {needsDeliveryArea && <label className="block text-sm font-medium">Delivery area <span className="text-red-600">*</span><span className="relative mt-1 block"><select aria-label="Delivery area" required value={deliveryArea} onChange={(event) => { setDeliveryArea(event.target.value); setSubmitError('') }} className={`${inputClass} appearance-none pr-10`}><option value="">Select delivery area</option><option value="inside">Inside Dhaka — {formatPrice(deliveryFee('inside', deliverySettings))}</option><option value="outside">Outside Dhaka — {formatPrice(deliveryFee('outside', deliverySettings))}</option></select><ChevronDown aria-hidden="true" size={17} className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-[#6B665C]" /></span></label>}
                 <input className={inputClass} placeholder="Delivery note (optional)" value={customer.note} onChange={set('note')} />
-              </div> : <div className="border-t border-sand pt-5"><Button type="button" className="w-full gap-2 shadow-lg" onClick={beginCheckout}><ShoppingBag size={18} /> {hasIncompleteMagazine ? `Continue ${incompleteOrder.kind === 'song-book' ? 'Song Book' : 'magazine'} order` : 'Place order'}</Button></div>}
+              </div> : <div className="border-t border-sand pt-5"><Button type="button" disabled={hasStockOutItems} className="w-full gap-2 shadow-lg disabled:cursor-not-allowed disabled:opacity-60" onClick={beginCheckout}><ShoppingBag size={18} /> {hasStockOutItems ? 'Remove Stock Out items to order' : hasIncompleteMagazine ? `Continue ${incompleteOrder.kind === 'song-book' ? 'Song Book' : 'magazine'} order` : 'Place order'}</Button></div>}
 
               {submitError && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{submitError}</p>}
 
-              {checkoutOpen && <Button type="submit" className="w-full gap-2 shadow-lg">
-                <ShoppingBag size={18} /> {firebaseConfigured && !user ? 'Sign in to place order' : 'Place order'}
+              {checkoutOpen && <Button type="submit" disabled={hasStockOutItems} className="w-full gap-2 shadow-lg disabled:cursor-not-allowed disabled:opacity-60">
+                <ShoppingBag size={18} /> {hasStockOutItems ? 'Remove Stock Out items to order' : firebaseConfigured && !user ? 'Sign in to place order' : 'Place order'}
               </Button>}
               <p className="text-center text-xs text-ink/50">
                 Your order is confirmed as soon as you place it — no separate confirmation message will be sent right away.

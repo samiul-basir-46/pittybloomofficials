@@ -1,0 +1,297 @@
+<template>
+  <style>
+    @font-face {
+      font-family: 'Crimson Text';
+      font-style: normal;
+      font-weight: 400;
+      src: url('assets/fonts/wlp2gwHKFkZgtmSR3NB0oRJfbwhTIfFd3A.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Crimson Text';
+      font-style: normal;
+      font-weight: 600;
+      src: url('assets/fonts/wlppgwHKFkZgtmSR3NB0oRJXsCxGDNNQ9rJPfw.woff2') format('woff2');
+    }
+    @font-face {
+      font-family: 'Inter';
+      font-style: normal;
+      font-weight: 400 800;
+      src: url('assets/fonts/UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7W0Q5nw.woff2') format('woff2');
+    }
+
+    #root {
+      position: absolute;
+      inset: 0;
+      overflow: hidden;
+      background: var(--brand-cream, #fbf6f7);
+      font-family: 'Inter', sans-serif;
+    }
+
+    .s5-stage {
+      position: absolute;
+      inset: 0;
+      background: var(--brand-cream, #fbf6f7);
+      overflow: hidden;
+    }
+
+    .s5-aura {
+      position: absolute;
+      inset: -160px;
+      background: radial-gradient(circle at 50% 42%, rgba(211, 166, 234, 0.28) 0%, rgba(225, 97, 145, 0.1) 36%, transparent 68%);
+      pointer-events: none;
+    }
+
+    .s5-header {
+      position: absolute;
+      top: 96px;
+      left: 56px;
+      right: 56px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 18px;
+      z-index: 3;
+    }
+
+    .s5-url-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      height: 54px;
+      padding: 0 28px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1.5px solid #e7d5dc;
+      font-size: 28px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: #512e30;
+    }
+
+    .s5-url-dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 999px;
+      background: #e16191;
+    }
+
+    .s5-title {
+      font-family: 'Crimson Text', serif;
+      font-size: 72px;
+      font-weight: 600;
+      line-height: 1.04;
+      letter-spacing: -0.02em;
+      color: #2a1a1c;
+    }
+
+    .s5-pills {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+    }
+
+    .s5-pill {
+      padding: 10px 24px;
+      border-radius: 999px;
+      border: 1.5px solid #e7d5dc;
+      background: #ffffff;
+      color: #512e30;
+      font-size: 28px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .s5-phone-wrap {
+      position: absolute;
+      top: 410px;
+      left: 214px;
+      width: 652px;
+      height: 1412px;
+      z-index: 4;
+    }
+
+    .s5-phone-shell {
+      position: relative;
+      width: 652px;
+      height: 1412px;
+      padding: 12px;
+      border-radius: 54px;
+      background: #2a1a1c;
+      box-shadow: 0 38px 86px rgba(81, 46, 48, 0.24), 0 10px 24px rgba(42, 26, 28, 0.14), inset 0 0 0 2px rgba(255, 255, 255, 0.15);
+    }
+
+    .s5-phone-screen {
+      position: relative;
+      width: 628px;
+      height: 1388px;
+      border-radius: 44px;
+      overflow: hidden;
+      background: #ffffff;
+    }
+
+    .s5-status-bar {
+      position: relative;
+      height: 28px;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 28px;
+      z-index: 5;
+    }
+
+    .s5-status-time {
+      font-size: 13px;
+      font-weight: 700;
+      color: #2a1a1c;
+    }
+
+    .s5-notch {
+      width: 96px;
+      height: 18px;
+      border-radius: 999px;
+      background: #2a1a1c;
+    }
+
+    .s5-status-bars {
+      width: 38px;
+      height: 10px;
+      border-radius: 3px;
+      border: 1.5px solid #2a1a1c;
+      position: relative;
+    }
+
+    .s5-status-bars::after {
+      content: '';
+      position: absolute;
+      inset: 1.5px 6px 1.5px 1.5px;
+      background: #2a1a1c;
+      border-radius: 1px;
+    }
+
+    .s5-viewport {
+      position: relative;
+      width: 628px;
+      height: 1360px;
+      overflow: hidden;
+      background: #fbf6f7;
+    }
+
+    .s5-track {
+      display: flex;
+      width: 1884px;
+      height: 1360px;
+      will-change: transform;
+    }
+
+    .s5-page-img {
+      display: block;
+      width: 628px;
+      height: 1360px;
+      flex: none;
+      object-fit: cover;
+      object-position: top center;
+    }
+  </style>
+
+  <div id="root" data-composition-id="s5-workflow" data-width="1080" data-height="1920">
+    <div id="s5-stage" class="clip s5-stage" data-start="0" data-duration="3.83">
+      <div id="s5-aura" class="s5-aura" data-layout-ignore></div>
+
+      <div id="s5-header" class="s5-header">
+        <div class="s5-url-pill">
+          <span class="s5-url-dot" data-layout-ignore></span>
+          <span id="s5-url-text">pittybloomofficials.web.app/order-form</span>
+        </div>
+        <h2 id="s5-title" class="s5-title">Order, pay &amp; track online.</h2>
+        <div class="s5-pills">
+          <span id="s5-p1" class="s5-pill">Order Form</span>
+          <span id="s5-p2" class="s5-pill">Payment</span>
+          <span id="s5-p3" class="s5-pill">Track Order</span>
+        </div>
+      </div>
+
+      <div id="s5-phone-wrap" class="s5-phone-wrap">
+        <div class="s5-phone-shell">
+          <div class="s5-phone-screen">
+            <div class="s5-status-bar" data-layout-ignore>
+              <span class="s5-status-time">9:41</span>
+              <span class="s5-notch"></span>
+              <span class="s5-status-bars"></span>
+            </div>
+            <div class="s5-viewport" data-layout-allow-overflow>
+              <div id="s5-track" class="s5-track">
+                <img
+                  class="s5-page-img"
+                  src="assets/screens/order-form-mobile.png"
+                  alt="PittyBloom quick order form"
+                />
+                <img
+                  class="s5-page-img"
+                  src="assets/screens/advance-payment-mobile.png"
+                  alt="PittyBloom advance payment proof"
+                />
+                <img
+                  class="s5-page-img"
+                  src="assets/screens/track-order-mobile.png"
+                  alt="PittyBloom live order tracking"
+                />
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+    const rmsArr = window.__PB_AUDIO_RMS || [];
+    const auraEl = document.getElementById('s5-aura');
+    const urlTextEl = document.getElementById('s5-url-text');
+
+    // Beat-locked arrival at abs 17.47s (local 0.00s)
+    // beat-locked: 17.47s
+    tl.fromTo('#s5-header', { opacity: 0, y: 18, force3D: true }, { opacity: 1, y: 0, force3D: true, duration: 0.38, ease: 'power3.out' }, 0);
+    tl.fromTo('#s5-phone-wrap', { opacity: 0, y: 30, scale: 0.972, force3D: true }, { opacity: 1, y: 0, scale: 1, force3D: true, duration: 0.48, ease: 'power3.out' }, 0);
+
+    // Step 1 active: Order Form (0.00s -> 1.38s)
+    tl.fromTo('#s5-track', { x: 0, force3D: true }, { x: 0, force3D: true, duration: 0.01 }, 0);
+    tl.fromTo('#s5-p1', { backgroundColor: '#512e30', color: '#ffffff', borderColor: '#512e30' }, { backgroundColor: '#512e30', color: '#ffffff', borderColor: '#512e30', duration: 0.01 }, 0);
+    tl.fromTo('#s5-p2', { backgroundColor: '#ffffff', color: '#512e30', borderColor: '#e7d5dc' }, { backgroundColor: '#ffffff', color: '#512e30', borderColor: '#e7d5dc', duration: 0.01 }, 0);
+    tl.fromTo('#s5-p3', { backgroundColor: '#ffffff', color: '#512e30', borderColor: '#e7d5dc' }, { backgroundColor: '#ffffff', color: '#512e30', borderColor: '#e7d5dc', duration: 0.01 }, 0);
+
+    // Step 2: Silky swipe to Submit Payment Proof at local 1.38s (abs 18.85s)
+    // beat-grid: 18.85s
+    tl.to('#s5-track', { x: -628, force3D: true, duration: 0.56, ease: 'power3.inOut' }, 1.38);
+    tl.to('#s5-p1', { backgroundColor: '#ffffff', color: '#512e30', borderColor: '#e7d5dc', duration: 0.22 }, 1.42);
+    tl.to('#s5-p2', { backgroundColor: '#512e30', color: '#ffffff', borderColor: '#512e30', duration: 0.22 }, 1.42);
+
+    // Step 3: Silky swipe to Track Order at local 2.58s (abs 20.05s)
+    // beat-grid: 20.05s
+    tl.to('#s5-track', { x: -1256, force3D: true, duration: 0.56, ease: 'power3.inOut' }, 2.58);
+    tl.to('#s5-p2', { backgroundColor: '#ffffff', color: '#512e30', borderColor: '#e7d5dc', duration: 0.22 }, 2.62);
+    tl.to('#s5-p3', { backgroundColor: '#512e30', color: '#ffffff', borderColor: '#512e30', duration: 0.22 }, 2.62);
+
+    // Deterministic URL update + subtle audio-reactive glow (60fps)
+    tl.to({}, {
+      duration: 3.83,
+      onUpdate: function () {
+        const t = tl.time();
+        if (urlTextEl) {
+          if (t >= 2.68) urlTextEl.textContent = 'pittybloomofficials.web.app/track-order';
+          else if (t >= 1.48) urlTextEl.textContent = 'pittybloomofficials.web.app/advance-payment';
+          else urlTextEl.textContent = 'pittybloomofficials.web.app/order-form';
+        }
+        if (auraEl && rmsArr.length) {
+          const idx = Math.min(rmsArr.length - 1, Math.max(0, Math.round((17.47 + t) * 60)));
+          auraEl.style.opacity = String((0.72 + (rmsArr[idx] || 0) * 0.28).toFixed(3));
+        }
+      },
+    }, 0);
+
+    window.__timelines['s5-workflow'] = tl;
+  </script>
+</template>

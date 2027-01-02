@@ -3,6 +3,7 @@
 import { SITE } from '../config/site'
 import { hasMagazineItem } from '../utils/orderCategory'
 import { formatPrice } from '../utils/format'
+import { itemDisplayQty } from '../utils/orders'
 import { calculateAdvanceAmount } from '../utils/advancePayment'
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
@@ -29,9 +30,14 @@ export function buildInvoiceHtml(rawOrder) {
   const advanceDue = advancePaid || !advanceApplies ? 0 : calculateAdvanceAmount(total)
 
   const itemRows = items.map((item) => {
-    const unitPrice = Number(item.price) || 0
-    const qty = Number(item.qty) || 1
-    return `<tr><td><strong>${escapeHtml(item.name || 'Product')}</strong>${item.optionLabel ? `<small>${escapeHtml(item.optionLabel)}</small>` : ''}</td><td class="num">${qty}</td><td class="num">${escapeHtml(formatPrice(unitPrice))}</td><td class="num">${escapeHtml(formatPrice(unitPrice * qty))}</td></tr>`
+    const rawUnitPrice = Number(item.price) || 0
+    const rawQty = Number(item.qty) || 1
+    const lineTotal = rawUnitPrice * rawQty
+    const displayQty = itemDisplayQty(item)
+    const unitPriceLabel = displayQty !== rawQty
+      ? (lineTotal % displayQty === 0 ? formatPrice(lineTotal / displayQty) : 'Combo')
+      : formatPrice(rawUnitPrice)
+    return `<tr><td><strong>${escapeHtml(item.name || 'Product')}</strong>${item.optionLabel ? `<small>${escapeHtml(item.optionLabel)}</small>` : ''}</td><td class="num">${displayQty}</td><td class="num">${escapeHtml(unitPriceLabel)}</td><td class="num">${escapeHtml(formatPrice(lineTotal))}</td></tr>`
   }).join('')
 
   const deliveryInfo = order.deliveryInfo ?? {}

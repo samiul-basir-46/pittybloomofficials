@@ -4,6 +4,7 @@ import SmartImage from '../../../shared/ui/SmartImage'
 import QtyStepper from '../../../shared/ui/QtyStepper'
 import { formatPrice } from '../../../shared/utils/format'
 import { parseOptions } from '../../../shared/utils/options'
+import { borderColorsForFrameSize } from '../../../shared/utils/frameSizeMapping'
 import { Card, Notice } from '../components/FormField'
 import { defaultSizeFor, sizesFor } from '../lib/copies'
 import { Link } from 'react-router-dom'
@@ -14,7 +15,7 @@ const QUICK = [1, 2, 3, 4]
 
 export default function MagazineStep({ ctx }) {
   const [sizePreviewOpen, setSizePreviewOpen] = useState(false)
-  const { magazine, sizes, addons, products, frameDesigns, addonsFailed, formats, draft, update, errors, clear, settings } = ctx
+  const { magazine, sizes, addons, products, frameDesigns, frameProducts = [], addonsFailed, formats, draft, update, errors, clear, settings } = ctx
   const maxCopies = Math.max(1, Number(settings.maxCopies) || 1)
 
   const toggleFormat = (format) => {
@@ -233,9 +234,14 @@ export default function MagazineStep({ ctx }) {
           {addons.filter((addon) => draft.addons.includes(addon.id)).map((addon) => {
             const product = products.find((item) => item.id === addon.id)
             const details = draft.addonDetails?.[addon.id] ?? createAddonDetails(addon, product)
-            const optionId = parseOptions(product?.options).find((option) => option.id === details.optionId)?.id
+            const frameOptions = parseOptions(product?.options)
+            const optionId = frameOptions.find((option) => option.id === details.optionId)?.id ?? frameOptions[0]?.id ?? ''
             const designs = addon.id === 'frame' ? frameDesigns.filter((design) => !optionId || design.sizeId === optionId) : addon.id === 'photo-strip' ? (product?.designs ?? []).filter((design) => design?.id && design.image) : []
-            return <AddonConfigurator key={addon.id} addon={addon} product={product} details={details} designs={designs} onChange={(patch) => updateAddon(addon.id, patch)} error={errors[`addon.${addon.id}`]} />
+            const selectedDesign = addon.id === 'frame' ? designs.find((design) => design.id === details.designId) : null
+            const borderColors = addon.id === 'frame'
+              ? borderColorsForFrameSize(frameProducts, optionId, frameOptions, { frameId: selectedDesign?.frameId || '', frameDesigns })
+              : []
+            return <AddonConfigurator key={addon.id} addon={addon} product={product} details={details} designs={designs} borderColors={borderColors} onChange={(patch) => updateAddon(addon.id, patch)} error={errors[`addon.${addon.id}`]} />
           })}
         </Card>
       )}

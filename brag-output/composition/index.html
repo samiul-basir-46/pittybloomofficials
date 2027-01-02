@@ -1,0 +1,247 @@
+<!doctype html>
+<html
+  lang="en"
+  data-composition-variables='[
+    {"id":"color-brand","type":"color","label":"Brand plum","default":"#512e30"},
+    {"id":"color-cream","type":"color","label":"Paper cream","default":"#fbf6f7"},
+    {"id":"color-sand","type":"color","label":"Blush border","default":"#f0e4e7"},
+    {"id":"color-ink","type":"color","label":"Ink text","default":"#2a1a1c"},
+    {"id":"color-rose","type":"color","label":"Bloom rose","default":"#e16191"},
+    {"id":"color-accent","type":"color","label":"Lavender badge","default":"#d3a6ea"},
+    {"id":"hook-headline","type":"string","label":"Hook headline","default":"A magazine made from your own story."},
+    {"id":"brand-quote","type":"string","label":"Brand quote","default":"make every memory bloom into a keepsake"},
+    {"id":"brand-url","type":"string","label":"Website URL","default":"pittybloomofficials.web.app"}
+  ]'
+>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1080, height=1920" />
+    <title>PittyBloom — Vertical Launch Film</title>
+    <script src="assets/vendor/gsap.min.js"></script>
+    <style>
+      :root {
+        --color-brand: #512e30;
+        --color-brand-dark: #3a2022;
+        --color-cream: #fbf6f7;
+        --color-sand: #f0e4e7;
+        --color-mist: #d9cdd3;
+        --color-ink: #2a1a1c;
+        --color-warm: #6b3f45;
+        --color-rose: #e16191;
+        --color-blush: #f7d4df;
+        --color-accent: #d3a6ea;
+        --font-display: "EB Garamond", Georgia, serif;
+        --font-sans: "Inter", sans-serif;
+      }
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+        background: var(--color-brand);
+        font-family: var(--font-sans);
+        color: var(--color-ink);
+        -webkit-font-smoothing: antialiased;
+      }
+      #root {
+        position: relative;
+        width: 1080px;
+        height: 1920px;
+        overflow: hidden;
+      }
+      .scene-host {
+        position: absolute;
+        inset: 0;
+        width: 1080px;
+        height: 1920px;
+      }
+    </style>
+  </head>
+  <body>
+    <div
+      id="root"
+      data-composition-id="main"
+      data-start="0"
+      data-duration="20.5"
+      data-width="1080"
+      data-height="1920"
+      data-fps="30"
+    >
+      <!-- Scene 1: Editorial Hook & Keepsake Reveal (0.00s - 4.40s) -->
+      <div
+        id="scene-1-hook"
+        class="clip scene-host"
+        data-composition-id="scene-1-hook"
+        data-composition-src="compositions/scene-1-hook.html"
+        data-start="0"
+        data-duration="4.4"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 1"
+      ></div>
+
+      <!-- Scene 2: Real Order Form — Pick Your Keepsake (4.40s - 8.75s) -->
+      <div
+        id="scene-2-pick"
+        class="clip scene-host"
+        data-composition-id="scene-2-pick"
+        data-composition-src="compositions/scene-2-pick.html"
+        data-start="4.4"
+        data-duration="4.35"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 2"
+      ></div>
+
+      <!-- Scene 3: Real Step 1 — Customise Magazine & Pick Covers (8.75s - 13.15s) -->
+      <div
+        id="scene-3-custom"
+        class="clip scene-host"
+        data-composition-id="scene-3-custom"
+        data-composition-src="compositions/scene-3-custom.html"
+        data-start="8.75"
+        data-duration="4.4"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 3"
+      ></div>
+
+      <!-- Scene 4: Real Result — Order Confirmed & Live Tracking (13.15s - 17.50s) -->
+      <div
+        id="scene-4-track"
+        class="clip scene-host"
+        data-composition-id="scene-4-track"
+        data-composition-src="compositions/scene-4-track.html"
+        data-start="13.15"
+        data-duration="4.35"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 4"
+      ></div>
+
+      <!-- Scene 5: Brand Payoff / Outro (17.50s - 20.50s) -->
+      <div
+        id="scene-5-outro"
+        class="clip scene-host"
+        data-composition-id="scene-5-outro"
+        data-composition-src="compositions/scene-5-outro.html"
+        data-start="17.5"
+        data-duration="3"
+        data-track-index="1"
+        data-track-kind="graphics"
+        data-width="1080"
+        data-height="1920"
+        style="z-index: 5"
+      ></div>
+
+      <!-- Music bed: steady, warm boutique groove (109.96 BPM) -->
+      <audio
+        id="bg-music"
+        class="clip"
+        data-start="0"
+        data-duration="20.5"
+        data-track-index="10"
+        data-volume="0.32"
+        data-fade-in="0.6"
+        data-fade-out="1.2"
+        src="assets/music/happy-beats-business-moves-vol-12-by-ende-dot-app.mp3"
+      ></audio>
+
+      <!-- Tactile low/medium-HF-risk SFX aligned to real UI actions & strong cues -->
+      <audio
+        id="sfx-hook-reveal"
+        class="clip"
+        data-start="0.54"
+        data-duration="0.18"
+        data-track-index="11"
+        data-volume="0.48"
+        src="assets/sfx/impact/impactSoft_medium_001.ogg"
+      ></audio>
+      <audio
+        id="sfx-cards-slide"
+        class="clip"
+        data-start="5.30"
+        data-duration="0.4"
+        data-track-index="11"
+        data-volume="0.46"
+        src="assets/sfx/casino/card-slide-1.ogg"
+      ></audio>
+      <audio
+        id="sfx-order-tap"
+        class="clip"
+        data-start="7.62"
+        data-duration="0.06"
+        data-track-index="11"
+        data-volume="0.56"
+        src="assets/sfx/ui/click2.ogg"
+      ></audio>
+      <audio
+        id="sfx-size-pick"
+        class="clip"
+        data-start="9.27"
+        data-duration="0.06"
+        data-track-index="11"
+        data-volume="0.52"
+        src="assets/sfx/ui/click2.ogg"
+      ></audio>
+      <audio
+        id="sfx-cover-front"
+        class="clip"
+        data-start="10.91"
+        data-duration="0.06"
+        data-track-index="11"
+        data-volume="0.54"
+        src="assets/sfx/ui/click2.ogg"
+      ></audio>
+      <audio
+        id="sfx-cover-back"
+        class="clip"
+        data-start="11.44"
+        data-duration="0.06"
+        data-track-index="11"
+        data-volume="0.54"
+        src="assets/sfx/ui/click2.ogg"
+      ></audio>
+      <audio
+        id="sfx-confirmed"
+        class="clip"
+        data-start="13.15"
+        data-duration="0.18"
+        data-track-index="11"
+        data-volume="0.50"
+        src="assets/sfx/impact/impactSoft_medium_001.ogg"
+      ></audio>
+      <audio
+        id="sfx-outro-bell"
+        class="clip"
+        data-start="17.47"
+        data-duration="1.2"
+        data-track-index="11"
+        data-volume="0.42"
+        src="assets/sfx/impact/impactBell_heavy_000.ogg"
+      ></audio>
+    </div>
+
+    <script>
+      window.__timelines = window.__timelines || {};
+      const tl = gsap.timeline({ paused: true });
+      tl.to({}, { duration: 20.5 }, 0);
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,252 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1920px;
+      background: #512e30;
+      overflow: hidden;
+      font-family: "Inter", sans-serif;
+      color: #ffffff;
+    }
+    .s1-bg {
+      position: absolute;
+      inset: 0;
+      background: #512e30;
+    }
+    .s1-glow {
+      position: absolute;
+      left: 50%;
+      top: 44%;
+      width: 960px;
+      height: 960px;
+      margin-left: -480px;
+      margin-top: -480px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(225, 97, 145, 0.34) 0%, rgba(225, 97, 145, 0.12) 42%, rgba(81, 46, 48, 0) 72%);
+      pointer-events: none;
+    }
+    .s1-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      padding: 320px 120px 460px 120px;
+      gap: 28px;
+    }
+    .s1-flower-wrap {
+      width: 100px;
+      height: 100px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s1-petal {
+      position: absolute;
+      width: 30px;
+      height: 42px;
+      border-radius: 70% 70% 48% 48%;
+      background: #e16191;
+    }
+    .s1-flower-center {
+      position: absolute;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #fcefee;
+    }
+    .s1-eyebrow {
+      font-family: "Inter", sans-serif;
+      font-size: 30px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: #f7d4df;
+      text-align: center;
+      line-height: 1.25;
+      max-width: 780px;
+    }
+    .s1-headline {
+      font-family: "EB Garamond", Georgia, serif;
+      font-size: 86px;
+      font-weight: 700;
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      text-align: center;
+      color: #ffffff;
+      max-width: 780px;
+    }
+    /* Tactile A4 Magazine cover preview adapted directly from .size-preview-sheet in src/index.css */
+    .s1-book-wrap {
+      margin-top: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s1-sheet {
+      width: 392px;
+      height: 540px;
+      padding: 30px 30px 32px 30px;
+      border-radius: 18px;
+      background: #fffdfa;
+      border: 3px solid #f0e4e7;
+      box-shadow: 0 32px 72px rgba(20, 8, 10, 0.42);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .s1-sheet-brand {
+      font-family: "EB Garamond", Georgia, serif;
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: #512e30;
+    }
+    .s1-sheet-art {
+      position: relative;
+      width: 100%;
+      flex: 1;
+      margin: 18px 0;
+      border-radius: 160px 160px 20px 20px;
+      overflow: hidden;
+      background: linear-gradient(160deg, #f2c9d3 0%, #e8b6c6 48%, #b97888 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s1-sun {
+      position: absolute;
+      top: 46px;
+      right: 52px;
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      background: #fce7c4;
+    }
+    .s1-hill-back {
+      position: absolute;
+      left: -95px;
+      bottom: -85px;
+      width: 300px;
+      height: 300px;
+      border-radius: 50%;
+      background: #d79aa9;
+    }
+    .s1-hill-front {
+      position: absolute;
+      right: -55px;
+      bottom: -58px;
+      width: 295px;
+      height: 295px;
+      border-radius: 50%;
+      background: #87515c;
+    }
+    .s1-heart-badge {
+      position: relative;
+      z-index: 2;
+      width: 128px;
+      height: 128px;
+      border-radius: 50%;
+      background: #fffdfa;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 12px 28px rgba(81, 46, 48, 0.18);
+    }
+    .s1-sheet-caption {
+      font-family: "EB Garamond", Georgia, serif;
+      font-style: italic;
+      font-size: 32px;
+      font-weight: 600;
+      color: #512e30;
+      text-align: center;
+      line-height: 1.2;
+    }
+  </style>
+
+  <div id="root" data-composition-id="scene-1-hook" data-width="1080" data-height="1920">
+    <div class="s1-bg" data-layout-ignore="true"></div>
+    <div id="s1-glow" class="s1-glow" data-layout-ignore="true"></div>
+
+    <div id="s1-stage" class="clip s1-stage" data-start="0" data-duration="4.4" data-track-index="0">
+      <div id="s1-content" style="display:flex;flex-direction:column;align-items:center;gap:26px;width:100%;">
+        <div id="s1-flower-wrap" class="s1-flower-wrap" data-layout-ignore="true">
+          <span id="s1-p1" class="s1-petal"></span>
+          <span id="s1-p2" class="s1-petal"></span>
+          <span id="s1-p3" class="s1-petal"></span>
+          <span id="s1-p4" class="s1-petal"></span>
+          <span id="s1-center" class="s1-flower-center"></span>
+        </div>
+
+        <p id="s1-eyebrow" class="s1-eyebrow">GIFTS THAT HOLD YOUR FAVOURITE MOMENTS</p>
+
+        <h1 id="s1-headline" class="s1-headline" data-var-text="hook-headline">A magazine made from your own story.</h1>
+
+        <div id="s1-book-wrap" class="s1-book-wrap">
+          <div class="s1-sheet">
+            <span class="s1-sheet-brand">PITTYBLOOM</span>
+            <div class="s1-sheet-art" data-layout-ignore="true">
+              <span class="s1-sun"></span>
+              <span class="s1-hill-back"></span>
+              <span class="s1-hill-front"></span>
+              <span class="s1-heart-badge">
+                <svg width="58" height="58" viewBox="0 0 24 24" fill="#b3202a" aria-hidden="true">
+                  <path d="M12 21s-7.2-4.7-9.6-8.7C.5 9.1 2.1 5 5.8 5c2.2 0 3.7 1.2 4.6 2.5C11.3 6.2 12.8 5 15 5c3.7 0 5.3 4.1 3.4 7.3C16 16.3 12 21 12 21z" />
+                </svg>
+              </span>
+            </div>
+            <span class="s1-sheet-caption">A4 · Custom Print</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+    const tl = gsap.timeline({ paused: true });
+
+    // Subtle audio-reactive radial halo driven by real RMS/bass beats from vol-12.music-cues.json (0-4.4s)
+    const energyBeats = [
+      { t: 0.0, rms: 0.30 },
+      { t: 0.56, rms: 0.48 },
+      { t: 1.64, rms: 0.46 },
+      { t: 2.73, rms: 0.43 },
+      { t: 3.82, rms: 0.43 },
+      { t: 4.35, rms: 0.52 },
+    ];
+    tl.set("#s1-glow", { scale: 0.96, opacity: 0.65 }, 0);
+    energyBeats.forEach((b, i) => {
+      if (i === 0) return;
+      tl.to("#s1-glow", { scale: 0.96 + b.rms * 0.22, opacity: 0.62 + b.rms * 0.45, duration: 0.26, ease: "power2.out" }, b.t);
+      tl.to("#s1-glow", { scale: 0.98, opacity: 0.66, duration: 0.38, ease: "power1.inOut" }, b.t + 0.26);
+    });
+
+    // Frame 0 already shows the blooming flower and opening copy (avoids blank frame 0)
+    tl.fromTo("#s1-flower-wrap", { rotation: -24, scale: 0.82 }, { rotation: 0, scale: 1, duration: 0.85, ease: "expo.out" }, 0);
+    tl.fromTo("#s1-p1", { y: -14, scale: 0.55, opacity: 0.85 }, { y: -28, scale: 1, opacity: 1, duration: 0.45, ease: "expo.out" }, 0.02);
+    tl.fromTo("#s1-p2", { x: 14, rotation: 90, scale: 0.55, opacity: 0.85 }, { x: 28, rotation: 90, scale: 1, opacity: 1, duration: 0.45, ease: "expo.out" }, 0.08);
+    tl.fromTo("#s1-p3", { y: 14, rotation: 180, scale: 0.55, opacity: 0.85 }, { y: 28, rotation: 180, scale: 1, opacity: 1, duration: 0.45, ease: "expo.out" }, 0.14);
+    tl.fromTo("#s1-p4", { x: -14, rotation: 270, scale: 0.55, opacity: 0.85 }, { x: -28, rotation: 270, scale: 1, opacity: 1, duration: 0.45, ease: "expo.out" }, 0.20);
+    tl.fromTo("#s1-center", { scale: 0.6, opacity: 0.9 }, { scale: 1, opacity: 1, duration: 0.32, ease: "back.out(1.4)" }, 0.26);
+
+    tl.fromTo("#s1-eyebrow", { opacity: 0.8, y: 10 }, { opacity: 1, y: 0, duration: 0.42, ease: "power4.out" }, 0);
+    // beat-locked: 0.56s (first strong pulse in opening bar)
+    tl.fromTo("#s1-headline", { opacity: 0.35, y: 22 }, { opacity: 1, y: 0, duration: 0.46, ease: "expo.out" }, 0.18);
+
+    // Tactile magazine preview glides in cleanly on beat 0.56s and settles crisply by 1.15s
+    // beat-grid: book preview at 0.56s
+    tl.fromTo("#s1-book-wrap", { opacity: 0, y: 48, scale: 0.94 }, { opacity: 1, y: 0, scale: 1, duration: 0.55, ease: "expo.out" }, 0.56);
+
+    // Clean warm exit into Scene 2 right before 4.40s
+    tl.to("#s1-content", { opacity: 0, y: -28, duration: 0.26, ease: "power3.in" }, 4.08);
+
+    window.__timelines["scene-1-hook"] = tl;
+    tl.seek(0);
+  </script>
+</template>

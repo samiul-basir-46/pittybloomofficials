@@ -1,10 +1,12 @@
 import Container from '../../../shared/ui/Container'
 import SmartImage from '../../../shared/ui/SmartImage'
+import { ShimmerBox } from '../../../shared/ui/Skeletons'
 import { ABOUT_LAYOUT } from '../../../shared/config/site'
 import { useSettings } from '../../../shared/context/SettingsContext'
 
 export default function AboutUs() {
-  const { settings } = useSettings()
+  const { settings, loading } = useSettings()
+  const hasAboutImages = Array.isArray(settings.aboutImages) && settings.aboutImages.some(Boolean)
 
   // "PittyBloom" -> "Pitty" / "Bloom" (majkhane bhege 2 line)
   const word = (settings.heroWord || '').trim()
@@ -24,14 +26,30 @@ export default function AboutUs() {
             </div>
           </div>
           <div className="relative min-h-[340px] sm:min-h-[440px] lg:h-[560px]">
-            {ABOUT_LAYOUT.map((item, i) => settings.aboutImages?.[i] && (
-              <div
-                key={item.alt}
-                className={`absolute overflow-hidden rounded-lg border-4 border-white shadow-2xl ${item.className}`}
-              >
-                <SmartImage src={settings.aboutImages[i]} alt={item.alt} />
-              </div>
-            ))}
+            {ABOUT_LAYOUT.map((item, i) => {
+              const src = settings.aboutImages?.[i]
+              if (src) {
+                return (
+                  <div
+                    key={item.alt}
+                    className={`absolute overflow-hidden rounded-lg border-4 border-white shadow-2xl ${item.className}`}
+                  >
+                    <SmartImage src={src} alt={item.alt} />
+                  </div>
+                )
+              }
+              if (loading && !hasAboutImages) {
+                return (
+                  <div
+                    key={`skeleton-${item.alt}`}
+                    className={`absolute overflow-hidden rounded-lg border-4 border-white shadow-2xl ${item.className}`}
+                  >
+                    <ShimmerBox className="size-full" />
+                  </div>
+                )
+              }
+              return null
+            })}
           </div>
         </div>
 

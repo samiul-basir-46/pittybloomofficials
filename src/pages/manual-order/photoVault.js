@@ -32,6 +32,20 @@ export const photoVault = {
     if (!stored) throw new Error('Stored photo missing')
     return new File([stored], file.name, { type: type || file.type, lastModified: file.lastModified })
   },
+  async restore(id, meta = {}) {
+    if (!id) return null
+    try {
+      const stored = await run('readonly', (store) => store.get(id))
+      if (!stored) return null
+      const name = meta.name || stored.name || 'photo.jpg'
+      const type = meta.type || stored.type || 'image/jpeg'
+      const lastModified = Number(meta.lastModified || stored.lastModified) || Date.now()
+      const file = new File([stored], name, { type, lastModified })
+      return { id, file, type }
+    } catch {
+      return null
+    }
+  },
   async drop(id) { try { await run('readwrite', (store) => store.delete(id)) } catch { /* ignore */ } },
   async clear() { try { await run('readwrite', (store) => store.clear()) } catch { /* ignore */ } },
 }

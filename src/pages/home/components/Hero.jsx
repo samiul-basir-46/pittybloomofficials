@@ -5,12 +5,12 @@ import HeroSlider from './HeroSlider'
 import { useSettings } from '../../../shared/context/SettingsContext'
 
 export default function Hero() {
-  const { settings } = useSettings()
+  const { settings, loading } = useSettings()
 
   return (
     <section className="bg-white pb-8 sm:pb-10">
       <div className="relative h-[560px] w-full overflow-hidden bg-brand sm:h-[600px]">
-        <HeroSlider images={settings.heroImages.filter(Boolean)} />
+        <HeroSlider images={settings.heroImages.filter(Boolean)} loading={loading} />
         <h1 className="absolute inset-x-0 top-[16%] select-none whitespace-nowrap text-center text-[13vw] font-extrabold leading-none tracking-tight text-white/50 sm:hidden">
           {settings.heroWord}
         </h1>
